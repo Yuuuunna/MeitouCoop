@@ -528,9 +528,20 @@ public sealed unsafe class TerrainRenderer : IDisposable
     public float HeightAt(float x, float z) => Snapshot().HeightAt(x, z);
 
     /// <summary>
-    /// The height sources as they are now, for a worker thread (render thread only: the fine window is swapped there).
+    /// The last answer of <see cref="Snapshot"/>.
     /// </summary>
-    internal HeightSnapshot Snapshot() => new(_coarse, _coarseSize, _fine, _fineBand, _heightsVersion);
+    HeightSnapshot _snapshot;
+
+    /// <summary>
+    /// The height sources as they are now, for a worker thread (render thread only: the fine window is swapped there). Kept until they change:
+    /// the ground is asked for tens of thousands of times a frame in a crowd.
+    /// </summary>
+    internal ref readonly HeightSnapshot Snapshot()
+    {
+        if (!_snapshot.Reads(_coarse, _fine, _heightsVersion)) _snapshot = new HeightSnapshot(_coarse, _coarseSize, _fine, _fineBand, _heightsVersion);
+
+        return ref _snapshot;
+    }
 
     /// <summary>
     /// The whole-world raw heights as they are drawn now (<see cref="PatchCoarse"/> replaces them).
@@ -746,6 +757,8 @@ public sealed unsafe class TerrainRenderer : IDisposable
         g.PublishUniform("uGroundReliefTune", () => new Vector4(
             GroundRelief.TargetSlope, GroundRelief.ScaleFollow, GroundRelief.MaxDepth / GroundRelief.ReferenceDepth,
             NormalFrame.Fix ? GroundRelief.TessDetail : -GroundRelief.TessDetail));
+        g.PublishUniform("uGroundCliff", () => new Vector4(
+            GroundRelief.CliffDisplaceDepth, GroundRelief.CliffDisplaceDistance, GroundRelief.CliffSlopeStart, GroundRelief.CliffScale));
     }
 
     #endregion
@@ -1916,6 +1929,7 @@ public sealed unsafe class TerrainRenderer : IDisposable
     /// The layered material baked round the eye (docs/render-terrain.md "Material cache").
     /// </summary>
     readonly MaterialCache _materialCache;
+    (int X, int Z) _originSeen;
 
     /// <summary>
     /// The world rectangles whose drawn ground paint or biomes changed, taken from the textures for the material cache (reused).
@@ -1934,6 +1948,13 @@ public sealed unsafe class TerrainRenderer : IDisposable
     /// </summary>
     public void RecordMaterialCache(Vector3 eye, Vector3 focus, float fieldOfView, float aspect, int height)
     {
+        var maps = TerrainEditLayer.Shared.Maps;
+        if (_originSeen != (maps.OriginZoneX, maps.OriginZoneZ))
+        {
+            _originSeen = (maps.OriginZoneX, maps.OriginZoneZ);
+            _materialCache.OriginChanged();
+        }
+
         if (_textures?.TakePainted(_painted) == true)
         {
             foreach (var rect in _painted) _materialCache.GroundChanged(rect);

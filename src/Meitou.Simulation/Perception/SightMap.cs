@@ -33,6 +33,10 @@ public interface ISightSource
     /// </summary>
     bool EnforcesCeiling(string record) => false;
     /// <summary>
+    /// BUILDING <paramref name="record"/>'s <c>cavernous</c>: too large inside for the weapons' indoors modifier (false by default).
+    /// </summary>
+    bool IsCavernous(string record) => false;
+    /// <summary>
     /// BUILDING <c>ceiling placement</c>: the building hangs from a ceiling (false by default).
     /// </summary>
     bool HangsFromCeiling(string record) => false;
@@ -126,9 +130,9 @@ public sealed class SightMap
     const float Cell = 500;
 
     /// <summary>
-    /// A building's indoor volume, its key and whether it enforces its ceiling.
+    /// A building's indoor volume, its key, whether it enforces its ceiling and whether it is <c>cavernous</c>.
     /// </summary>
-    readonly record struct Room(string Key, InteriorVolume Volume, bool EnforcesCeiling);
+    readonly record struct Room(string Key, InteriorVolume Volume, bool EnforcesCeiling, bool Cavernous);
     /// <summary>
     /// A lamp, the room it lights (-1: outdoors or not an interior lamp), its floor there, whether the <c>interiorlamps</c> switch lights it at
     /// any daylight (a town building's interior lamp, as the renderer draws those; a player lamp keeps its own rule, as drawn), whether it has
@@ -251,7 +255,7 @@ public sealed class SightMap
         if (source.Room(building) is { } volume)
         {
             room = _rooms.Count;
-            _rooms.Add(new Room(building.Key, volume, source.EnforcesCeiling(building)));
+            _rooms.Add(new Room(building.Key, volume, source.EnforcesCeiling(building), source.IsCavernous(building.BuildingId)));
             _roomOf[building.Key] = room;
             RoomCells(room, add: true);
             _roomsRevision++;
@@ -545,6 +549,8 @@ public sealed class SightMap
         Array.Resize(ref _low, size);
         Array.Resize(ref _player, size);
         Array.Resize(ref _facing, size);
+        Array.Resize(ref _facingSin, size);
+        Array.Resize(ref _facingCos, size);
     }
 
     /// <summary>
@@ -555,17 +561,21 @@ public sealed class SightMap
     {
         var table = world.Characters;
         var prev = table.Previous;
+        bool alive = prev[s].Alive;
+        var c = alive ? table.Cold(s) : null;
         _place[s] = -1;
-        _low[s] = prev[s].Alive && table.Cold(s)?.Medical is { Prone: true };
-        _player[s] = prev[s].Alive && table.Cold(s) is { IsPlayer: true };
-        _facing[s] = table.Cold(s)?.Animation is { HasDrawYaw: true } drawn ? drawn.DrawYaw : prev[s].Yaw;
-        if (!prev[s].Alive || _rooms.Count == 0)
+        _low[s] = c?.Medical is { Prone: true };
+        _player[s] = c is { IsPlayer: true };
+        float yaw = c?.Animation is { HasDrawYaw: true } drawn ? drawn.DrawYaw : prev[s].Yaw;
+        _facing[s] = yaw;
+        _facingSin[s] = StrictMathF.Sin(yaw);
+        _facingCos[s] = StrictMathF.Cos(yaw);
+        if (!alive || _rooms.Count == 0)
         {
             _onTop[s] = false;
             _probed[s] = default;
             return;
         }
-        var c = table.Cold(s);
         var at = prev[s].Position;
         if (c?.InWhat is { } held && world.Fixtures.Find(held) is { } fixture)
         {
@@ -644,8 +654,9 @@ public sealed class SightMap
         var table = world.Characters;
         var prev = table.Previous;
         _carried.Clear();
-        for (int s = 0; s < _count; s++)
+        foreach (int s in table.Slots(ColdColumn.CarriedLight))
         {
+            if (s >= _count) break;
             if (!prev[s].Alive || table.Cold(s)?.Appearance is not { Lights.Count: > 0 } look) continue;
             foreach (var cl in look.Lights)
             {
@@ -712,6 +723,14 @@ public sealed class SightMap
     /// </summary>
     float[] _facing = [];
     /// <summary>
+    /// Precomputed <see cref="StrictMathF.Sin"/> of <see cref="_facing"/> so <see cref="Sees"/> avoids recomputing trig per target.
+    /// </summary>
+    float[] _facingSin = [];
+    /// <summary>
+    /// Precomputed <see cref="StrictMathF.Cos"/> of <see cref="_facing"/> so <see cref="Sees"/> avoids recomputing trig per target.
+    /// </summary>
+    float[] _facingCos = [];
+    /// <summary>
     /// Sentinel in <see cref="_floorOf"/> meaning a character's floor has not been worked out yet at its current probe.
     /// </summary>
     const int UnsetFloor = int.MinValue;
@@ -744,6 +763,11 @@ public sealed class SightMap
     /// character's.
     /// </summary>
     public int PlaceAt(Vector3 at) => RoomAt(at);
+
+    /// <summary>
+    /// Whether <paramref name="at"/> lies in a room of a building with a real interior (not <see cref="InteriorVolume.BlankInterior"/>).
+    /// </summary>
+    public bool InsideRealInterior(Vector3 at) => RoomAt(at) is var r and >= 0 && !_rooms[r].Volume.BlankInterior;
 
     /// <summary>
     /// The place (<see cref="PlaceOf"/>) a character standing at <paramref name="at"/> gets, worked out afresh: the room holding it unless it is on
@@ -798,8 +822,17 @@ public sealed class SightMap
         bool inside = Inside(slot);
         int floor = 0;
         if (inside && (floor = _floorOf[slot]) == UnsetFloor) floor = _floorOf[slot] = _rooms[_place[slot]].Volume.FloorAt(at);
-        foreach (int k in lamped ? list! : []) sum += Gain(_lamps[k], slot, at, inside, floor);
-        foreach (int k in sited ? siteList! : []) sum += Gain(_siteLamps[k], slot, at, inside, floor);
+
+        if (list is not null)
+        {
+            foreach (int k in list) sum += Gain(_lamps[k], slot, at, inside, floor);
+        }
+
+        if (siteList is not null)
+        {
+            foreach (int k in siteList) sum += Gain(_siteLamps[k], slot, at, inside, floor);
+        }
+
         foreach (var (owner, l, p) in _carried)
         {
             // Counted with the same indoor and floor rules as a building's light: the owner's place and floor stand in for the light's.
@@ -935,7 +968,7 @@ public sealed class SightMap
         int room = -1;
         if (_source!.SiteRoom(site) is { } volume)
         {
-            var next = new Room(site.Id, volume, _source.EnforcesCeiling(site.Record));
+            var next = new Room(site.Id, volume, _source.EnforcesCeiling(site.Record), _source.IsCavernous(site.Record));
             if (known && had.Room >= 0)
             {
                 room = had.Room;
@@ -1025,6 +1058,12 @@ public sealed class SightMap
     /// In a building's indoor volume with something over it: the original's indoor sight and indoor lights.
     /// </summary>
     public bool Inside(int slot) => Known(slot) && _place[slot] >= 0 && !_onTop[slot];
+
+    /// <summary>
+    /// <see cref="Inside"/> a building that is not <c>cavernous</c>: where a weapon's <c>indoors mod</c> counts (<c>FUN_140334250</c>;
+    /// docs/game/combat.md "Indoors").
+    /// </summary>
+    public bool InCloseQuarters(int slot) => Inside(slot) && !_rooms[_place[slot]].Cavernous;
 
     /// <summary>
     /// In no building at all, neither inside nor on top (the original's location type 0xb, outdoors).
@@ -1246,11 +1285,12 @@ public sealed class SightMap
         if (!(range > 0)) return 0;
         // A target crawling or staying low is half as visible (FUN_140852f70: ground posture x0.5, before the sneaking factors).
         float posture = (uint)target < (uint)_count && _low[target] ? 0.5f : 1;
-        // a looker made this tick has no facing captured yet: yaw 0 until the next schedule phase
-        float yaw = (uint)looker < (uint)_count ? _facing[looker] : 0;
+        // a looker made this tick has no facing captured yet: yaw 0 (sin=0, cos=1) until the next schedule phase
+        float sinYaw = (uint)looker < (uint)_count ? _facingSin[looker] : 0;
+        float cosYaw = (uint)looker < (uint)_count ? _facingCos[looker] : 1;
         return stealth >= 0
-            ? AggroSystem.SneakVisibility(eye, yaw, at, range, stealth, posture)
-            : AggroSystem.Visibility(eye, yaw, at, range, posture);
+            ? AggroSystem.SneakVisibility(eye, sinYaw, cosYaw, at, range, stealth, posture)
+            : AggroSystem.Visibility(eye, sinYaw, cosYaw, at, range, posture);
     }
 
     /// <summary>

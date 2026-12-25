@@ -299,10 +299,10 @@ static class CharacterLightShaders
     }
 
     /// <summary>
-    /// <see cref="GatherPush.Fill"/> for the probes' Indoor GI switch and indoor gain. With the switch off an indoor character's pixels take the
-    /// game's ambient as outdoors (<c>kenshiLight</c>'s <c>useGi</c>), so its gather does too (-1): taken as a room's with no fill, its rays' light
-    /// over an open ambient of nearly nothing reached the ratio's cap, and the character was drawn at 4 times the ambient (**Observed**, the south
-    /// hive's throne room in rain: 108 of 255 against 66 with the switch on, 29 with Indirect light off).
+    /// <see cref="GatherPush.Fill"/> for the probes' Indoor GI switch and indoor gain; -1 with the switch off, when an indoor character gathers
+    /// nothing and keeps the game's ambient its pixels took (<c>kenshiLight</c>'s <c>useGi</c>), like its room. Its rays cannot give that
+    /// ambient: a room's walls send back the probes' light alone (<c>giHitAmbient</c>), so its share of the open sky's was nearly nothing by day
+    /// (**Observed**, a bar at 6:46: people at 1 to 2 of 255, the floor under them at about 100).
     /// </summary>
     public static float FillFor(bool interiorEnabled, float interiorGain) => interiorEnabled ? Math.Clamp(interiorGain - 1, 0, 1) : -1;
 
@@ -318,7 +318,7 @@ static class CharacterLightShaders
         public uint Jobs, Total;
 
         /// <summary>
-        /// The rooms' fill (GiProbes.InteriorGain - 1, 0 to 1); below 0 with Indoor GI off (<see cref="FillFor"/>).
+        /// The rooms' fill (GiProbes.InteriorGain - 1, 0 to 1); below 0 with Indoor GI off: indoor characters gather nothing (<see cref="FillFor"/>).
         /// </summary>
         public float Fill;
 
@@ -542,6 +542,7 @@ static class CharacterLightShaders
         layout(set = 0, binding = 20, std430) readonly buffer Morphs { vec4 deltas[]; };
         struct Job { mat4 model; vec4 anchor; uvec2 vertices; uvec2 list; uvec2 count; uvec2 light; uvec2 members; uint bound; uint boneBase; uint morphBase; uint flags; uint first; float blend; };
         layout(set = 0, binding = 21, std430) readonly buffer Jobs { Job jobs[]; };
+        layout(set = 0, binding = 22, std430) readonly buffer BulgeDeltas { uvec4 bulgeDeltas[]; };
         layout(push_constant) uniform Push { uint jobCount; uint total; float fill; uint contact; } pc;
         layout(buffer_reference, scalar, buffer_reference_align = 4) buffer SurfelLight { uvec2 v; };
         {{TracedCharacters.SkinVertex}}
@@ -622,6 +623,15 @@ static class CharacterLightShaders
             uint s = surfel - job.first;
             if (s >= job.bound || s >= Word(job.count).v) return;
 
+            // Indoors with Indoor GI off the character keeps the game's ambient (FillFor): no light known, so its pixels are left as drawn.
+            gatherIndoors = job.anchor.w > 0.5;
+            if (gatherIndoors && pc.fill < 0.0)
+            {
+                if (gl_LocalInvocationID.x == 0u) SurfelLight(offsetBy(job.light, s * 8u)).v = uvec2(0u);
+                return;
+            }
+            gatherFillShare = pc.fill;
+
             // The surfel skinned as drawn (a hidden one, a lost limb's, gathers nothing: its pixels are discarded).
             uint vertex = Word(offsetBy(job.list, s * 4u)).v;
             mat4 model = mat4(vec4(job.model[0].xyz, 0.0), vec4(job.model[1].xyz, 0.0), vec4(job.model[2].xyz, 0.0), vec4(job.model[3].xyz, 1.0));
@@ -629,7 +639,7 @@ static class CharacterLightShaders
             bool hidden;
             mat3 turn;
             vec3 at = job.anchor.xyz + skinVertex(job.vertices, model, job.boneBase, job.morphBase, job.flags, vertex, uv, hidden, turn);
-            vec3 normal = turn * sourceNormal(job.vertices, vertex);
+            vec3 normal = turn * sourceNormal(job.vertices, job.morphBase, vertex);
             if (hidden || !(dot(normal, normal) > 1e-12))
             {
                 if (gl_LocalInvocationID.x == 0u) SurfelLight(offsetBy(job.light, s * 8u)).v = uvec2(0u);
@@ -650,7 +660,7 @@ static class CharacterLightShaders
                 bool memberHidden;
                 mat3 memberTurn;
                 vec3 memberAt = job.anchor.xyz + skinVertex(job.vertices, model, job.boneBase, job.morphBase, job.flags, from, uv, memberHidden, memberTurn);
-                vec3 memberNormal = memberTurn * sourceNormal(job.vertices, from);
+                vec3 memberNormal = memberTurn * sourceNormal(job.vertices, job.morphBase, from);
                 if (!memberHidden && dot(memberNormal, memberNormal) > 1e-12)
                 {
                     at = memberAt;
@@ -667,9 +677,6 @@ static class CharacterLightShaders
             float radius = sqrt((float(i) + 0.5) / {{Rays}}.0), phi = float(i) * 2.3999632;
             vec3 dir = tx * (radius * cos(phi)) + ty * (radius * sin(phi)) + normal * sqrt(1.0 - radius * radius);
 
-            // Indoors as the character's pixels are lit: with Indoor GI off (fill below 0) they take the game's ambient, as outdoors (FillFor).
-            gatherIndoors = job.anchor.w > 0.5 && pc.fill >= 0.0;
-            gatherFillShare = max(pc.fill, 0.0);
             float env = lightDir.w;
             vec3 fill = skyIrradiance(normal) * {{GiShaders.F(1 - Meitou.Data.World.KenshiLighting.DielectricSpecular)}} * ambientMap(at).rgb * env;
             vec3 open = giDecode(ratioBasis(fill));

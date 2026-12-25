@@ -84,6 +84,12 @@ public sealed class ReplicationHub : IDisposable
     readonly HubSender _sender;
 
     /// <summary>
+    /// The threads a send is encoded and fanned out on. Not the thread pool: its threads share the E-cores with the navmesh builds, the path
+    /// searches and the gate labelling, where the encode took over twice as long and every tenth send was skipped.
+    /// </summary>
+    readonly ThreadScheduler _sendThreads;
+
+    /// <summary>
     /// The world the clients are seated in.
     /// </summary>
     World? _world;
@@ -104,13 +110,16 @@ public sealed class ReplicationHub : IDisposable
         Stats = new HubStats();
         var allowlist = new HubAllowlist(_settings.AllowlistFile);
         _moderation = new HubModeration(_settings, _replies);
+        var rules = new HubRules(_settings.RulesFile, _replies, _moderation);
         _host = new HubHost(_settings, _replies, allowlist, _moderation);
         var admins = new HubAdmins(_settings, _replies);
         _chat = new HubChat(_settings, _moderation);
         _voice = new HubVoice(_settings, _moderation, _chat);
-        _inbound = new HubInbound(_settings, Stats, new CommandWire(mods), _replies, _host, admins, allowlist, _moderation, _chat, _voice);
-        _joiner = new SeatJoiner(_settings, _replies, _moderation);
-        _sender = new HubSender(Stats, new FanOut(_settings, Stats), _settings);
+        _inbound = new HubInbound(_settings, Stats, new CommandWire(mods), _replies, _host, admins, allowlist, _moderation, rules, _chat, _voice);
+        _joiner = new SeatJoiner(_settings, _replies, _moderation, rules);
+        int threads = Math.Max(1, Math.Max(_settings.EncodeThreads, _settings.FanOutThreads));
+        _sendThreads = new ThreadScheduler("meitou-send", threads, Platform.LinuxAffinity.PinCurrentToSend);
+        _sender = new HubSender(Stats, new FanOut(_settings, Stats, _sendThreads), _sendThreads, _settings);
     }
 
     /// <summary>
@@ -153,6 +162,7 @@ public sealed class ReplicationHub : IDisposable
     public void Dispose()
     {
         _sender.Dispose();
+        _sendThreads.Dispose();
         _listener.Dispose();
         foreach (var client in _clients) client.Connection.Dispose();
 
@@ -184,17 +194,6 @@ public sealed class ReplicationHub : IDisposable
         _host.AnswerEndedSaves();
         int sendRate = Math.Max(1, server.SendRate);
         _joiner.Step(world, _clients, _sender.Epoch, sendRate);
-        if (world.Tick != world.Snapshot.Tick)
-        {
-            for (int i = 0; i < _clients.Count; i++)
-            {
-                if (_clients[i].Phase == ClientPhase.Active && _clients[i].FallbackView is null)
-                {
-                    world.EnsurePublished();
-                    break;
-                }
-            }
-        }
         _inbound.Refresh(world, _clients);
         _inbound.Cull(world, _clients);
         foreach (string line in world.TakeAnnouncements()) _chat.AnnounceWorld(_clients, line);

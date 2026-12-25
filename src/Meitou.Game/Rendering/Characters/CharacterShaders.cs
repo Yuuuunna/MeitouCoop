@@ -20,9 +20,15 @@ static class CharacterShaders
     public const int InstanceLocation = 7, DataLocation = 11, PreviousLocation = 12;
     /// <summary>
     /// The storage buffers of set 0 after the frame's own (the order of the extra list given to <c>NativeFrame.Prepare</c>): the bone palettes, the
-    /// materials, the face morph offsets, last frame's palettes (motion pass).
+    /// materials, the face morph offsets, last frame's palettes (motion pass) and the GPU-baked per-vertex bulge deltas.
     /// </summary>
-    public const uint BonesBinding = 6, MaterialsBinding = 7, MorphsBinding = 8, PreviousBonesBinding = 9;
+    public const uint BonesBinding = 6, MaterialsBinding = 7, MorphsBinding = 8, PreviousBonesBinding = 9, BulgeDeltasBinding = 10;
+
+    /// <summary>
+    /// High bit of <see cref="CharInstance.MorphBase"/> selecting dense per-vertex deltas in <see cref="BulgeDeltasBinding"/> instead of sparse
+    /// face-morph slots in <see cref="MorphsBinding"/>.
+    /// </summary>
+    public const uint BulgeDeltaBit = 0x80000000u;
     /// <summary>
     /// The texture slots of a material (<c>uint tex[]</c> in the shader, <see cref="TextureSlots"/>): <see cref="Slots"/> used, the rest hold the
     /// stand-in.
@@ -188,9 +194,10 @@ static class CharacterShaders
 
     /// <summary>
     /// <see cref="VertexSource"/> after its prelude: the inputs, the storage buffers, the outputs and <c>main</c>. The visibility buffer's resolve
-    /// runs the same text for each corner of a pixel's triangle (<see cref="CharacterVisibilityShaders"/>).
+    /// runs the same text for each corner of a pixel's triangle (<see cref="CharacterVisibilityShaders"/>), passing its fetched vertex index in
+    /// <paramref name="vertexIndex"/>.
     /// </summary>
-    internal static string VertexBody(bool motion, bool row) => ($$"""
+    internal static string VertexBody(bool motion, bool row, string vertexIndex = "uint(gl_VertexIndex)") => ($$"""
         layout(location = 0) in vec3 aPosition;
         layout(location = 1) in vec3 aNormal;
         layout(location = 2) in vec2 aUv;
@@ -206,7 +213,10 @@ static class CharacterShaders
         //MOTION_IN
         layout(std430, set = 0, binding = {{BonesBinding}}) readonly buffer Skin { mat4 bones[]; } skin;
         layout(std430, set = 0, binding = {{MorphsBinding}}) readonly buffer Morphs { vec4 deltas[]; } morphs;
+        layout(std430, set = 0, binding = {{BulgeDeltasBinding}}) readonly buffer BulgeDeltas { uvec4 deltas[]; } bulgeDeltas;
         //MOTION_BUF
+
+        {{CharacterBulgeArena.OctDecodeGlsl}}
 
         out vec3 vWorld;
         out float vCurvature;   // the skin's curvature, baked per vertex (CharacterContent.MarkCurvature)
@@ -244,24 +254,46 @@ static class CharacterShaders
             }
             mat4 world = model * sk;
             vec3 local = aPosition;
-            uint slot = floatBitsToUint(aColour.x);
-            if (aInstanceData.w != 0u && slot != 0u && slot < 0x1000000u) local += morphs.deltas[aInstanceData.w + slot].xyz;
+            vec3 localNormal = aNormal;
+            vec3 localTangent = aTangent.xyz;
+            if (aInstanceData.w != 0u)
+            {
+                if ((aInstanceData.w & {{BulgeDeltaBit}}u) != 0u)
+                {
+                    uvec4 bd = bulgeDeltas.deltas[(aInstanceData.w & 0x7FFFFFFFu) + {{vertexIndex}}];
+                    local += uintBitsToFloat(bd.xyz);
+                    if (bd.w != {{CharacterBulgeArena.NormalUnchanged}}u)
+                    {
+                        vec3 n0 = dot(aNormal, aNormal) > 1e-12 ? normalize(aNormal) : vec3(0.0, 1.0, 0.0);
+                        vec3 n1 = octDecode(unpackSnorm2x16(bd.w));
+                        localNormal = n1;
+                        float c = dot(n0, n1);
+                        vec3 t1 = c > -0.999 ? aTangent.xyz - (dot(aTangent.xyz, n1) / (1.0 + c)) * (n0 + n1) : -aTangent.xyz;
+                        localTangent = dot(t1, t1) > 1e-12 ? normalize(t1) : aTangent.xyz;
+                    }
+                }
+                else
+                {
+                    uint slot = floatBitsToUint(aColour.x);
+                    if (slot != 0u && slot < 0x1000000u) local += morphs.deltas[aInstanceData.w + slot].xyz;
+                }
+            }
             vec4 p = world * vec4(local, 1.0);
             vCurvature = aColour.z;
             vThickness = aColour.w;
             vWorld = p.xyz + view.eye;   // the instances are relative to the eye (CharacterRenderer.DrawView)
             mat3 n = mat3(world);
-            vNormal = n * aNormal;
+            vNormal = n * localNormal;
             vBind = local;
             vAxisX = n[0];
-            vTangent = vec4(n * aTangent.xyz, aTangent.w);
+            vTangent = vec4(n * localTangent, aTangent.w);
             vUv = aUv;
             // An icon mesh's own vertex colours (a body's carry the morph slot and limb bits); elsewhere the mesh's up axis in the world, the hair's strand (CharacterSurface).
             vColour = view.fogDistance < 0.0 && view.fogDistance > -1.5 ? aColour : vec4(n[1], 0.0);
             vMeshColour = aColour;
             // character.hlsl: x = height along the mesh's Y, y = angle round it (atan2(normal.x, normal.z) / 2pi), z = the angle shifted by half a turn (the wrap), w = normal.z.
-            float turn = atan(aNormal.x, aNormal.z) / 3.14159265359 * 0.5;
-            vBlood = vec4(aPosition.y, turn, turn > 0.0 ? turn - 0.5 : turn + 0.5, aNormal.z);
+            float turn = atan(localNormal.x, localNormal.z) / 3.14159265359 * 0.5;
+            vBlood = vec4(local.y, turn, turn > 0.0 ? turn - 0.5 : turn + 0.5, localNormal.z);
             vMaterial = aInstanceData.y;
             vInterior = aInstanceData.z & 1u;
             // Hidden limbs and parts (docs/characters.md "Hidden body parts"): the body's vertices of a limb whose bit 12 + k the instance carries, or of a part-map part whose
@@ -305,7 +337,7 @@ static class CharacterShaders
             }
             // The water's mark (skin.hlsl waterLine): wet below its height on the mesh as it is modelled (not as it is posed), by its strength.
             uint soak = (aInstanceData.z >> 1) & 2047u;
-            vSoak = clamp(float(soak & 63u) * 0.5 - aPosition.y, 0.0, 1.0) * float(soak >> 6) / 31.0;
+            vSoak = clamp(float(soak & 63u) * 0.5 - local.y, 0.0, 1.0) * float(soak >> 6) / 31.0;
             gl_Position = view.viewProjection * p;
             // Boots over one prosthetic leg (COLLAPSE_SIDE): flags bits 16-17, 1 collapses the x >= 0 half, 2 the x < 0 half.
             uint hideSide = (aInstanceData.z >> 16) & 3u;
@@ -410,9 +442,10 @@ static class CharacterShaders
     /// The main view's depth prepass (docs/character-renderer.md "Depth prepass"; <see cref="Vertex"/>'s outputs): the depth of what <see cref="Fragment"/>
     /// keeps, its discards mirrored (hidden parts, a cut-out still streaming in, the hair's alpha, a worn item's clip, glass by the see-through mode),
     /// nothing shaded. The rasterizer's depth, not one written here: the colour pass after it tests the rasterizer's, and a written
-    /// <c>gl_FragCoord.z</c> differed from it by a rounding step on a near-clipped triangle (**Observed**, Metal).
+    /// <c>gl_FragCoord.z</c> differed from it by a rounding step on a near-clipped triangle (**Observed**, Metal). <paramref name="maskAlpha"/>: write
+    /// alpha 1 instead of 0 (for normal hover-outline masks, which only read coverage and depth).
     /// </summary>
-    public static string PrepassFragment() => "#version 450\n" + NativeShaders.Prelude(PushMembers) + Structs + Lookup + $$"""
+    public static string PrepassFragment(bool maskAlpha = false) => "#version 450\n" + NativeShaders.Prelude(PushMembers) + Structs + Lookup + $$"""
         in vec2 vUv;
         flat in uint vMaterial;
         in float vHidden;
@@ -433,7 +466,7 @@ static class CharacterShaders
                 if (glass && (pc.seeThrough == 1u || (pc.seeThrough == 0u && opacityDither() >= tex(m.tex[{{SlotOpacity}}], vUv).r))) cut = true;
             }
             if (cut) discard;
-            fragColour = vec4(0.0);
+            fragColour = vec4(0.0, 0.0, 0.0, {{(maskAlpha ? "1.0" : "0.0")}});
         }
         """;
 
@@ -512,17 +545,11 @@ static class CharacterShaders
         {
             if (idx < 4096u && texFeedback.need[idx] < req) atomicMax(texFeedback.need[idx], req);
         }
-        void recordCharFeedback(CharMaterial m, vec2 dx, vec2 dy)
+        void recordCharFeedback(CharMaterial m, float fbUvLod)
         {
             if (frame.texFeedbackSeed <= 0.5) return;
             int fbSeed = int(frame.texFeedbackSeed) - 1;
             if ((((int(gl_FragCoord.x) + (fbSeed & 15)) | (int(gl_FragCoord.y) + (fbSeed >> 4))) & 15) != 0) return;
-            float fbA = length(dx);
-            float fbB = length(dy);
-            float fbHi = max(fbA, fbB);
-            float fbLo = max(min(fbA, fbB), 1e-8);
-            float fbAniso = min(ceil(fbHi / fbLo), 8.0);
-            float fbUvLod = log2(max(fbHi / fbAniso, 1e-8));
             if (m.shading == 2u) fbUvLod += m.hairColour.w;
             uint fbReq = uint(clamp(ceil((1.0 - fbUvLod) * 15.0), 1.0, 255.0));
             uint f = m.flags;
@@ -599,8 +626,14 @@ static class CharacterShaders
             vec3 geometric = normalize(vNormal);
             float curvature = vCurvature;
             #ifdef TEXTURE_FEEDBACK
-            vec2 fbUvDx = DFDX(vUv, vUvDx);
-            vec2 fbUvDy = DFDY(vUv, vUvDy);
+            float fbUvLod = 0.0;
+            {
+                vec2 fbDx = DFDX(vUv, vUvDx);
+                vec2 fbDy = DFDY(vUv, vUvDy);
+                float fbA = length(fbDx), fbB = length(fbDy);
+                float fbHi = max(fbA, fbB), fbLo = max(min(fbA, fbB), 1e-8);
+                fbUvLod = log2(max(fbHi / min(ceil(fbHi / fbLo), 8.0), 1e-8));
+            }
             #endif
             if (vHidden > 0.0) DISCARD;
             if (pc.depthIndex != 0u) { fragColour = vec4(pc.flatColour, 1.0); return; }
@@ -842,6 +875,9 @@ static class CharacterShaders
             if (!overlay) surfaceAlpha = 1.0;   // only an overlay is blended
             else if (surfaceAlpha <= 0.002) DISCARD;
             if (cut) DISCARD;
+            #ifdef TEXTURE_FEEDBACK
+            recordCharFeedback(m, fbUvLod);
+            #endif
             if (view.fogDistance == -5.0) { fragColour = vec4(0.0); return; }   // a studio depth draw (CharacterRenderer.Studio): the cut-outs only
             // The game writes character albedo darkened: 0.7 for bodies, heads and hair (character.hlsl DARKEN), 0.8 for worn items (skin.hlsl); not its icons (rtticons.hlsl,
             // a fog distance of -1).
@@ -910,9 +946,6 @@ static class CharacterShaders
                 }
             }
             PROBE_END
-            #ifdef TEXTURE_FEEDBACK
-            recordCharFeedback(m, fbUvDx, fbUvDy);
-            #endif
             {{ShowMetalCode}}
             // A mod's tint (docs/modding.md "Glow"): the albedo blended towards its colour before it is lit, with the blade mask only over the blade.
             if (abs(vGlow.a) >= 100.0)
@@ -1112,7 +1145,7 @@ static class CharacterShaders
         flat in uint vMaterial;
         in float vHidden;
         layout(location = 0) out vec4 fragColour;
-        """ + DepthConvention.Glsl + MotionCamera.Glsl + """
+        """ + DepthConvention.Glsl + MotionCamera.Glsl + MotionCamera.ShownGlsl + """
         void main()
         {
             if (vHidden > 0.0) discard;
@@ -1124,9 +1157,7 @@ static class CharacterShaders
             else if (m.shading == 0u && (f & 512u) != 0u) { if (tex(m.tex[1], vUv).a < 0.6) discard; }
             // A see-through item writes no depth where it is blended, so the stored depth is what lies behind it, which the test below rejects.
             float stored = texelFetch(textures2D[nonuniformEXT(pc.depthIndex)], ivec2(gl_FragCoord.xy), 0).r;
-            if (depthIsSky(stored)) discard;
-            float zs = depthViewZ(stored, view.nearPlanes), zf = depthViewZ(gl_FragCoord.z, view.nearPlanes);
-            if (abs(zs - zf) > 0.002 * zs + 0.05) discard;
+            if (!motionShown(stored, depthViewZ(gl_FragCoord.z, view.nearPlanes), view.nearPlanes)) discard;
             vec2 now = vNow.xy / vNow.w - view.jitterNdc;
             fragColour = vec4(motionUv(now, vPrevious, vec2(0.0)), 0.0, 0.0);
         }

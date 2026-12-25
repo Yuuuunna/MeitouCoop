@@ -120,6 +120,11 @@ public sealed partial class DialogueSystem
     /// </summary>
     public const int ContractJobEnded = 30;
     /// <summary>
+    /// The event a hired squad's member says at one of its employer's faction it sees turn on its own (the contract packages' slot +0x40,
+    /// <c>FUN_140289620</c>).
+    /// </summary>
+    internal const int Betrayal = 31;
+    /// <summary>
     /// DC 16 TARGET_IN_TALKING_RANGE's range (the squared 67600 of <c>DAT_1416fdfec</c>, 260 units).
     /// </summary>
     const float TalkingRange = 260;
@@ -557,6 +562,11 @@ public sealed partial class DialogueSystem
     const int GetUpPeace = 23, GetUpFight = 24, GetUpUnnecessaryFight = 25;
 
     /// <summary>
+    /// Slots currently tracked as down (<see cref="_down"/> true), so <see cref="SeeGettingUp"/> only visits slots that were down or are down now.
+    /// </summary>
+    readonly List<int> _downSlots = [];
+
+    /// <summary>
     /// Getting up (<c>Task_GetUp</c>, <c>FUN_14033ca10</c> / <c>FUN_1408c6780</c>, docs/game/ragdolls.md): the events fire only when the task starts
     /// with posture 0, so a character that was not standing (out cold, staying low, crawling) at the last look and stands now fires, with no target
     /// (a wake that stays low fires nothing until it stands), 23 when it senses no enemy or neutral (<see cref="BodySystem.Senses"/>); else, stood up
@@ -573,53 +583,68 @@ public sealed partial class DialogueSystem
             Array.Resize(ref _downGen, size);
         }
 
-        for (int i = 0; i < highWater; i++)
+        // First, revisit slots that were down last tick (in ascending slot order) to detect get-ups, deaths or removals.
+        int write = 0;
+        for (int k = 0; k < _downSlots.Count; k++)
         {
-            if (!table.Next[i].Alive || table.Cold(i) is not { Medical: { } medical } c)
+            int i = _downSlots[k];
+            if (i >= highWater || !table.Next[i].Alive || table.Cold(i) is not { Medical: { } medical } c || medical.Dead)
             {
                 ClearDown(i);
                 continue;
             }
 
             var id = table.IdOf(i);
-            if (medical.Dead)
-            {
-                ClearDown(i);
-                continue;
-            }
-
-            // knocked out, staying low or crawling: posture not 0
             if (!medical.Standing)
             {
-                if (!_down[i]) _downCount++;
-                _down[i] = true;
                 _downGen[i] = id.Generation;
+                _downSlots[write++] = i;
                 continue;
             }
-
-            if (!_down[i]) continue;
 
             int wasGen = _downGen[i];
             _down[i] = false;
             _downCount--;
             if (wasGen != id.Generation) continue;
 
-            bool ordered = c.OrderedUp;
-            c.OrderedUp = false;
-            int ev;
-            if (world.SystemOf<Combat.CombatSystem>() is { } combat)
-            {
-                var (enemies, neutrals, allies) = BodySystem.Senses(world, combat, i, c);
-                ev = enemies + neutrals == 0 ? GetUpPeace : ordered && allies == 0 ? GetUpUnnecessaryFight : GetUpFight;
-            }
-            else ev = c.InCombat || EnemyNear(world, i, c) ? GetUpFight : GetUpPeace;
-            Fire(world, id, CharacterId.None, ev);
+            FireGettingUp(world, i, id, c);
         }
 
-        if (_downCount > 0)
+        if (write < _downSlots.Count) _downSlots.RemoveRange(write, _downSlots.Count - write);
+
+        // Next, record any newly down/prone/crawling slots from the posture column (skipping dead slots).
+        const byte nonDeadDown = (byte)(PostureBits.Unconscious | PostureBits.StayingLow | PostureBits.LimbDown);
+        bool added = false;
+        foreach (int i in table.AnyBitSlots(ColdColumn.Posture, nonDeadDown))
         {
-            for (int i = highWater; i < _down.Length; i++) ClearDown(i);
+            if (_down[i] || !table.Next[i].Alive || table.Cold(i) is not { Medical: { Dead: false } medical }) continue;
+            if (medical.Standing) continue;
+
+            _down[i] = true;
+            _downGen[i] = table.IdOf(i).Generation;
+            _downCount++;
+            _downSlots.Add(i);
+            added = true;
         }
+
+        if (added) _downSlots.Sort();
+    }
+
+    /// <summary>
+    /// Fires the appropriate getting-up ambient dialogue event for character <paramref name="id"/> in slot <paramref name="i"/>.
+    /// </summary>
+    void FireGettingUp(World world, int i, CharacterId id, CharacterCold c)
+    {
+        bool ordered = c.OrderedUp;
+        c.OrderedUp = false;
+        int ev;
+        if (world.SystemOf<Combat.CombatSystem>() is { } combat)
+        {
+            var (enemies, neutrals, allies) = BodySystem.Senses(world, combat, i, c);
+            ev = enemies + neutrals == 0 ? GetUpPeace : ordered && allies == 0 ? GetUpUnnecessaryFight : GetUpFight;
+        }
+        else ev = c.InCombat || EnemyNear(world, i, c) ? GetUpFight : GetUpPeace;
+        Fire(world, id, CharacterId.None, ev);
     }
 
     /// <summary>

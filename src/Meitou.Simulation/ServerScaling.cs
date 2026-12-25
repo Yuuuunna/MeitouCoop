@@ -112,7 +112,7 @@ public sealed record ServerScaling
     public int BossAttackSlots { get; init; } = 1;
 
     /// <summary>
-    /// A unique character dead or imprisoned for this many game hours is made again, and its old body is a unique no more (<c>--boss-respawn</c>;
+    /// A unique character dead, imprisoned or unconscious for this many game hours is made again, and its old body is a unique no more (<c>--boss-respawn</c>;
     /// docs/simulation.md "Boss respawn"); 0, the default: never, as in the game. From 0 to <see cref="MaxBossRespawnHours"/>.
     /// </summary>
     public float BossRespawnHours { get; init; }
@@ -175,6 +175,12 @@ public sealed record ServerScaling
     /// <see cref="MaxRespawnHours"/>.
     /// </summary>
     public float BarRecruitRespawnHours { get; init; } = 24;
+
+    /// <summary>
+    /// An NPC whose worn gear a player took gets its record's clothes, armour and weapons again in the emptied slots after this many game hours
+    /// (<c>--npc-redress</c>; docs/simulation.md "NPC redress"). Set to 0 to disable. From 0 to <see cref="MaxRespawnHours"/>.
+    /// </summary>
+    public float NpcRedressHours { get; init; } = 24;
 
     /// <summary>
     /// The notice a reclaim by eminent domain gives the house's holder, in game hours (<c>--reclaim-notice</c>; docs/simulation.md "Eminent
@@ -251,6 +257,12 @@ public sealed record ServerScaling
     /// default.
     /// </summary>
     public bool NoLandlords { get; init; }
+
+    /// <summary>
+    /// Blocks placing or moving exterior buildings within <see cref="Data.Gameplay.Construction.PlacementRules.RoadBlockMargin"/> beyond any road's
+    /// half-width (<c>--no-road-building</c>; docs/replication.md "Server rules"). Off by default.
+    /// </summary>
+    public bool NoRoadBuilding { get; init; }
 
     /// <summary>
     /// The most houses one human faction may own or rent in one town (<c>--max-houses-per-town</c>; docs/simulation.md "House cap"); 0, the
@@ -437,15 +449,29 @@ public sealed record ServerScaling
     public const int ReservedCores = 2;
 
     /// <summary>
-    /// The simulation threads, or null (the default) to take all cores but <see cref="ReservedCores"/>, at most <see cref="MaxAutoThreads"/>.
+    /// The simulation threads, or null (the default) to take the hybrid P-core count when core pinning is active, else all cores but
+    /// <see cref="ReservedCores"/>, at most <see cref="MaxAutoThreads"/>.
     /// </summary>
     public int? Threads { get; init; }
 
     /// <summary>
-    /// The simulation threads of a server on <paramref name="cores"/> cores (<see cref="Threads"/>, else all but <see cref="ReservedCores"/>),
-    /// at least 1.
+    /// Pins the tick thread to a dedicated P-core, simulation workers and send threads to the remaining P-cores and background threads to E-cores on
+    /// Linux hybrid CPUs (default true on dedicated servers).
     /// </summary>
-    public int ThreadsFor(int cores) => Math.Max(1, Threads ?? Math.Min(cores - ReservedCores, MaxAutoThreads));
+    public bool PinCores { get; init; } = true;
+
+    /// <summary>
+    /// Runs a paced background <c>MADV_COLLAPSE</c> promoter on Linux to move the managed heap onto 2 MiB transparent huge pages (default true on
+    /// dedicated servers).
+    /// </summary>
+    public bool HugePages { get; init; } = true;
+
+    /// <summary>
+    /// The simulation threads of a server on <paramref name="cores"/> cores (<see cref="Threads"/>, else <see cref="Platform.LinuxAffinity.RecommendedSimThreads"/>
+    /// when pinning is active, else all but <see cref="ReservedCores"/>), at least 1.
+    /// </summary>
+    public int ThreadsFor(int cores) =>
+        Math.Max(1, Threads ?? Platform.LinuxAffinity.RecommendedSimThreads ?? Math.Min(cores - ReservedCores, MaxAutoThreads));
 
     #endregion
 
@@ -480,10 +506,15 @@ public sealed record ServerScaling
     public const int DefaultSendRate = 15;
 
     /// <summary>
-    /// How often the replication hub sends the clients the world's state: this many times a real second at every game speed, so a send spans more
-    /// ticks the faster the world runs (2 ticks at 1x, 10 at 5x; docs/replication.md "Transport and fan-out"). At least 1.
+    /// The replication target per real second before <see cref="AdaptiveSendRate"/>. Faster game speeds pack more ticks into a send
+    /// (docs/replication.md "Transport and fan-out"). At least 1.
     /// </summary>
     public int SendRate { get; init; } = DefaultSendRate;
+
+    /// <summary>
+    /// Below 15 actual ticks per second, allow two replication sends per three simulation ticks.
+    /// </summary>
+    public bool AdaptiveSendRate { get; init; } = true;
 
     #endregion
 
@@ -561,8 +592,8 @@ public sealed record ServerScaling
     public float OfflineSleepSeconds { get; init; } = 300;
 
     /// <summary>
-    /// How long, in game seconds, a character outside every town and its own faction's bases waits before it leaves the world once no player who
-    /// commands its squad is there (<see cref="Population.OfflineDepartures"/>); in a town or a base of its own it leaves at the next look.
+    /// How long, in game seconds, a character stays in the world after combat ends before leaving when no player who commands its squad is
+    /// connected (<see cref="Population.OfflineDepartures"/>); characters out of combat and not threatened leave at once.
     /// </summary>
     public float LogoutSeconds { get; init; } = 60;
 

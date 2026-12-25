@@ -402,7 +402,7 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
     /// </summary>
     public (string Id, Vector2 Spot)? DitchStore(World world, Squad squad, CharacterCold cold, Vector3 at, bool register)
     {
-        var town = AiSystem.TownAt(data, world, at);
+        var town = AiSystem.HeldStatusTown(data, world, cold, at);
         if (town.IsNone || cold.Inventory is not { } inv) return null;
         return StoreFor(world, squad, cold, at, town, [.. Production.ProductionSystem.Ditchable(world, cold, inv)], register, loot: false);
     }
@@ -413,7 +413,7 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
     /// </summary>
     internal (string Id, Vector2 Spot)? OutputStore(World world, Squad squad, CharacterCold cold, Vector3 at, string record)
     {
-        var town = AiSystem.TownAt(data, world, at);
+        var town = AiSystem.HeldStatusTown(data, world, cold, at);
         if (town.IsNone || cold.Inventory is not { } inv) return null;
 
         var ditchable = Production.ProductionSystem.Ditchable(world, cold, inv).Where(i => i.Record == record);
@@ -446,7 +446,7 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
                 continue;
             }
 
-            StartDitch(world, s, c, AiSystem.TownAt(data, world, at), storeId, spot);
+            StartDitch(world, s, c, TownOf(world, s), storeId, spot);
         }
     }
 
@@ -622,9 +622,10 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
     /// <summary>
     /// The town test of 273's desire (AI slot 60 <c>FUN_140597f20</c>, <b>Verified</b> by decompile): in a current town (status <c>+0x88</c>) the
     /// desire is 0 when the town is no Town (vfunc <c>0x268</c>, null for a TownBase), has no gates (<c>Town::hasGates</c>, <see cref="HasGates"/>),
-    /// or has its walls locked up (Town slot 96, <see cref="LockSystem.TownLockedUp"/>) and the member is of the player's faction; outside a town the
-    /// lift desire stands. The town builder (<c>FUN_140581770</c>, <b>Verified</b>) makes a TownBase only for a TOWN record of type 0 (a nest);
-    /// every other type, and every player town, is a Town.
+    /// or has its walls locked up (Town slot 96, <see cref="LockSystem.TownLockedUp"/>, <see cref="LockSystem.PlayerTownLockedUp"/>) and the member is
+    /// of the player's faction; outside a town the lift desire stands. The player's job 273 asks it too
+    /// (<c>ProductionSystem.FindTownIntruder</c>). The town builder (<c>FUN_140581770</c>, <b>Verified</b>) makes a TownBase only for a TOWN record
+    /// of type 0 (a nest); every other type, and every player town, is a Town.
     /// </summary>
     internal bool TownLets(World world, CharacterCold cold, CampaignTown town)
     {
@@ -632,8 +633,11 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
         if (town.Site >= 0 && data.Sites[town.Site].Town.Type == Data.Gameplay.TownType.Nest) return false;
         if (!HasGates(world, town)) return false;
 
-        bool locked = town.Site >= 0 && LockSystem.TownLockedUp(world, data.Sites[town.Site]);
-        return !(locked && world.Players.IsPlayed(cold.Faction));
+        if (!world.Players.IsPlayed(cold.Faction)) return true;
+
+        return town.Site >= 0
+            ? !LockSystem.TownLockedUp(world, data.Sites[town.Site])
+            : !LockSystem.PlayerTownLockedUp(world, town.PlayerTown);
     }
 
     /// <summary>
@@ -705,7 +709,7 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
         else if (body.InSomething == HeldState.Bed) return;
 
         if (carry.Friendly(search.Cold, body) || !CharacterFacts.Perceives(world, search.Slot, v)) return;
-        if (search.Home is null && (AiSystem.TownAt(data, world, p) != search.Town || !InsideWalls(world, search.Town, p))) return;
+        if (search.Home is null && (TownOf(world, v) != search.Town || !InsideWalls(world, search.Town, p))) return;
 
         search.Distance = distance;
         search.Best = v;
@@ -788,10 +792,17 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
 
     /// <summary>
     /// State 82 for 243's take: room for one unit of the item the take moves; a player-faction character's read on the take's own pick
-    /// (<see cref="TakeFits"/>), anyone else's on <see cref="FoodFits"/>.
+    /// (<see cref="TakeFits"/>), anyone else's on <see cref="FoodFits"/>. With <see cref="World.FullBagStoreEatFix"/> a store the
+    /// character would eat from now (<see cref="FeedSystem.StoreBite"/>) counts as room, so a full bag still starts the run and eats at the store
+    /// (<see cref="FeedSystem.EatFromStore"/>).
     /// </summary>
-    bool FoodRoom(World world, string storeId, CharacterCold cold) =>
-        world.Players.Includes(cold) ? TakeFits(world, storeId, cold) : FoodFits(world, storeId, cold);
+    bool FoodRoom(World world, string storeId, CharacterCold cold)
+    {
+        bool fits = world.Players.Includes(cold) ? TakeFits(world, storeId, cold) : FoodFits(world, storeId, cold);
+        if (fits || !world.FullBagStoreEatFix) return fits;
+
+        return StoreInventory(world, storeId) is { } store && FeedSystem.StoreBite(world, cold, store) is not null;
+    }
 
     /// <summary>
     /// 131's pick: the nearest store with food of the target or current town not of the looter's faction (<see cref="Store"/>), and room for a
@@ -851,6 +862,7 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
         EnsureCounted(world);
         Locks(world);
         _watch.Aggro(world);
+        _ = (_disposals ??= new CorpseMachineCache(Settings.LookEveryTicks)).Get(world, data);
         _ = world.SystemOf<PopulationSystem>()?.PlacedNests;
     }
 
@@ -903,19 +915,20 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
     }
 
     /// <summary>
-    /// The town the member in <paramref name="slot"/> stands in.
+    /// The town the member in <paramref name="slot"/> is in: its status town (<see cref="AiSystem.HeldStatusTown(PopulationData, World, int)"/>).
     /// </summary>
-    CampaignTown TownOf(World world, int slot) => AiSystem.TownAt(data, world, world.Characters.Next[slot].Position);
+    internal CampaignTown TownOf(World world, int slot) => AiSystem.HeldStatusTown(data, world, slot);
 
     /// <summary>
     /// 273, 223 and 138's act-out (and 137's while it carries no corpse): the lift of the plan's body as a goal's task on the goal's row; false when
-    /// the body is carried or caged already, another member's lift has reached it, or the lift does not start (<see cref="CarrySystem.BeginPickUp"/>).
+    /// the body is carried, another member's lift has reached it, or the lift does not start (<see cref="CarrySystem.BeginPickUp"/>). 138's finder
+    /// gives a corpse in a cage of the member's faction, which the lift takes out (<see cref="CarrySystem.InOpenCage(World, CharacterCold, CharacterCold?)"/>).
     /// </summary>
     internal bool StartLift(World world, in DutyAsk ask, IReadOnlyList<PlanStep> plan, TownDutyKind kind)
     {
         var table = world.Characters;
         if (PlanTargetOf(plan) is not { Character: { } body } target || !table.TryResolveNext(body, out int b)) return false;
-        if (table.Cold(b) is not { CarriedBy.IsNone: true, IsImprisoned: false } || LiftStarted(table, body)) return false;
+        if (table.Cold(b) is not { CarriedBy.IsNone: true } || LiftStarted(table, body)) return false;
 
         var cold = table.Cold(ask.Slot)!;
         if (!CarrySystem.CanCarry(world, cold, TaskType.PickupIntruders)) return false;
@@ -1277,23 +1290,19 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
                 if (m.Storage is not { } inventory || !HasFood(inventory, animal, race)) continue;
                 if (world.Buildings.Find(m.Site) is not { Complete: true } site) continue;
                 if (owner >= 0 && site.Owner != owner || animal && site.Parent is not null) continue;
-                if (!InScope(world, town, at, site.Position, site.Town)) continue;
+                if (!InScope(world, town, at, site.Position, Construction.TownLookup.MemberKey(world.Buildings, site))) continue;
 
                 Consider(m.Site, site.Position);
             }
         }
 
-        var circle = town.IsNone ? null : AiSystem.TownCircle(data, world, town);
-        var state = new FoodContainerScan(this, world, town, at, here, looter, owner, animal, race, asker, circle, best, bestD, bestRank,
+        var state = new FoodContainerScan(world, town, at, here, looter, owner, animal, race, asker, best, bestD, bestRank,
             best is not null ? -1 : int.MaxValue);
-        if (circle is { } area)
-            world.Fixtures.ForEachContainerInRange(area.Centre.X, area.Centre.Y, area.Radius, ref state, VisitFoodContainer);
-        else if (town.IsNone)
-            world.Fixtures.ForEachContainerNearZone(at.X, at.Z, ref state, VisitFoodContainer);
-        else
+        if (town.IsNone) world.Fixtures.ForEachContainerNearZone(at.X, at.Z, ref state, VisitFoodContainer);
+        else if (AiSystem.TownCircle(data, world, town) is { } area)
         {
-            var containers = world.Fixtures.Containers;
-            for (int i = 0; i < containers.Count; i++) VisitFoodContainer(containers[i], i, ref state);
+            world.Fixtures.ForEachContainerInRange(area.Centre.X, area.Centre.Y, area.Radius, ref state, VisitFoodContainer);
+            world.Fixtures.ForEachOutlyingContainer(world, data, ref state, VisitFoodContainer);
         }
 
         return state.Best;
@@ -1312,15 +1321,9 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
     /// <summary>
     /// State for scanning spatially indexed containers in <see cref="Store"/> without closure allocations.
     /// </summary>
-    struct FoodContainerScan(TownDutySystem self, World world, CampaignTown town, Vector3 at, Vector2 here, int looter, int owner, bool animal,
-        RaceData? race, CharacterCold? asker, (Vector2 Centre, float Radius)? circle, (string, Vector2)? best, float bestD,
-        StoragePriority bestRank, int bestOrder)
+    struct FoodContainerScan(World world, CampaignTown town, Vector3 at, Vector2 here, int looter, int owner, bool animal, RaceData? race,
+        CharacterCold? asker, (string, Vector2)? best, float bestD, StoragePriority bestRank, int bestOrder)
     {
-        /// <summary>
-        /// Owning duty system.
-        /// </summary>
-        public readonly TownDutySystem Self = self;
-
         /// <summary>
         /// Simulation world.
         /// </summary>
@@ -1367,11 +1370,6 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
         public readonly CharacterCold? Asker = asker;
 
         /// <summary>
-        /// Town bounding circle when searching a specific town.
-        /// </summary>
-        public readonly (Vector2 Centre, float Radius)? Circle = circle;
-
-        /// <summary>
         /// Best store found so far.
         /// </summary>
         public (string, Vector2)? Best = best;
@@ -1398,9 +1396,7 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
     static void VisitFoodContainer(Fixture f, int order, ref FoodContainerScan s)
     {
         if (s.Looter >= 0 && f.Owner == s.Looter || s.Owner >= 0 && f.Owner != s.Owner) return;
-        if (s.Circle is { } area && Vector2.DistanceSquared(area.Centre, Flat(f.Position)) > area.Radius * area.Radius) return;
-        if (f.Lock is { EffectivelyLocked: true } || !HasFood(f.Contents!, s.Animal, s.Race)) return;
-        if (!s.Self.InScope(s.World, s.Town, s.At, f.Position)) return;
+        if (!InScope(s.World, s.Town, s.At, f) || f.Lock is { EffectivelyLocked: true } || !HasFood(f.Contents!, s.Animal, s.Race)) return;
         if (s.Asker?.IsUnreachable(f.Id, s.World.Tick) == true) return;
 
         var spot = Flat(f.Position);
@@ -1455,6 +1451,15 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
 
         return playerTown > 0 ? CampaignTown.OfPlayer(playerTown) == town : AiSystem.TownAt(data, world, position) == town;
     }
+
+    /// <summary>
+    /// <see cref="InScope(World, CampaignTown, Vector3, Vector3, int)"/> for a container: by the town of its building
+    /// (<see cref="FixtureRegistry.TownOfFixture(World, Fixture)"/>), so one in a house past its town's radius, or in a nest, belongs to it.
+    /// </summary>
+    static bool InScope(World world, CampaignTown town, Vector3 at, Fixture f) =>
+        town.IsNone
+            ? Data.World.WorldLayout.WithinOneZone(at.X, at.Z, f.Position.X, f.Position.Z)
+            : world.Fixtures.TownOfFixture(world, f) == town;
 
     /// <summary>
     /// Food the finder looks for (<c>FUN_14042ee50</c>): <c>item function</c> 3, and raw food (15) for an animal or when the race's special food
@@ -1606,7 +1611,7 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
             foreach (var m in world.Machines.Stores)
             {
                 if (world.Buildings.Find(m.Site) is not { Complete: true } site
-                        || site.Town != search.PlayerTown || !Usable(site.Owner))
+                        || Construction.TownLookup.MemberKey(world.Buildings, site) != search.PlayerTown || !Usable(site.Owner))
                     continue;
 
                 float d = Vector3.DistanceSquared(at, site.Position);
@@ -1713,7 +1718,7 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
 
         bool beatsDist = d < s.BestD || d == s.BestD && order < s.BestOrder;
         if (!beatsDist && !s.World.StorageMayOutrank(s.BestRank)) return;
-        if (AiSystem.TownAt(s.Self.PopulationData, s.World, f.Position) != s.Search) return;
+        if (s.World.Fixtures.TownOfFixture(s.World, f) != s.Search) return;
 
         bool accepts = false;
         for (int i = 0; i < s.Carried.Count; i++)
@@ -2212,17 +2217,18 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
 
     /// <summary>
     /// The desire of goals 112 and 281 for the body the carrier in slot <paramref name="carrier"/> holds (<c>AI::scorePutCarriedDudeInCage</c>
-    /// <c>FUN_1405a1140</c> with <c>FUN_1405a0f10</c>, <b>Verified</b>), tests in the original's order: the carrier stands in no town 0.1; an animal
+    /// <c>FUN_1405a1140</c> with <c>FUN_1405a0f10</c>, <b>Verified</b>), tests in the original's order: the carrier has no status town
+    /// (<see cref="AiSystem.HeldStatusTown"/>, a nest too: <see cref="AiSystem.TownAt"/> knows none, #3349) 0.1; an animal
     /// 0; a law enforcer (<see cref="Crime.CrimeSystem.IsPoliceLike"/>) carrying a slave or escapee it has no bounty on 1.4; a body the carrier
     /// regards as friendly (vfunc <c>0x3f0</c> with 1, slot 126: <see cref="Dialogue.DialogueSystem.RegardsFriendly(World, CharacterId, CharacterCold, CharacterId, CharacterCold, bool)"/>,
     /// else <see cref="CarrySystem.Friendly"/>) 0; a dead one 0.5; else 2. Before the animal test, 0 while the running package's
-    /// mission town (<see cref="SquadTown.MissionTown"/>) is set and is not the town the carrier stands in.
+    /// mission town (<see cref="SquadTown.MissionTown"/>) is set and is not that status town.
     /// </summary>
     public float CageDesire(World world, int carrier, int body)
     {
         var table = world.Characters;
         if (table.Cold(carrier) is not { } c || table.Cold(body) is not { } b) return 0;
-        var here = AiSystem.TownAt(data, world, table.Next[carrier].Position);
+        var here = AiSystem.HeldStatusTown(data, world, c, table.Next[carrier].Position);
         if (here.IsNone) return OutsideTownDesire;
         if (OtherMissionTown(world, c.SquadId, here)) return 0;
 
@@ -2357,11 +2363,14 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
             bool loot = d.Kind == TownDutyKind.LootFood;
             bool listed = !loot && FoodToTake(store, gc) is not null;
             bool grabbed = loot || GrabFood(store, gc, into) > 0;
+            bool ateFromStore = false;
+            if (!loot && listed && !grabbed) ateFromStore = FeedSystem.EatFromStore(world, g, id, store);
+            if (ateFromStore) grabbed = true;
             if (loot) LootFirstFood(store, into);
             world.Machines.Touch();
 
             // The food a food run hands over is bitten at once (FeedSystem.EatNow), before a job can move it.
-            if (listed && grabbed) FeedSystem.EatNow(world, g);
+            if (listed && grabbed && !ateFromStore) FeedSystem.EatNow(world, g);
 
             // No food moved although the pick found room (room lost on the walk, or a stack the move refuses, as one carrying a trade receipt):
             // the take fails, which only asks a replan (Task_grabOneFood FUN_140340850 sets the failed flag, FUN_14050d080 clears the target and
@@ -2407,7 +2416,7 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
                     || HasDutyOn(f.Occupant))
                 continue;
 
-            if (table.Cold(s) is not { Inventory: { } inv } c || !CarriesStolen(inv, c.Faction) || AiSystem.TownAt(data, world, f.Position) != town)
+            if (table.Cold(s) is not { Inventory: { } inv } c || !CarriesStolen(inv, c.Faction) || world.Fixtures.TownOfFixture(world, f) != town)
                 continue;
 
             return (f, f.Occupant);
@@ -2574,11 +2583,14 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
 
     /// <summary>
     /// The walk to the store <paramref name="id"/> at <paramref name="spot"/>, onto its floor (<see cref="MovementSystem.GoToFloor"/>): a flat goal
-    /// would end under a store on an upper storey, out of <see cref="AtStore"/>'s height.
+    /// would end under a store on an upper storey, out of <see cref="AtStore"/>'s height. It ends where <see cref="AtStore"/> passes: a player
+    /// machine's operator spot (<see cref="Production.ProductionSystem.MachineGoal"/>), a container's walk spot
+    /// (<see cref="FixtureRegistry.WalkSpot"/>), never the middle of either.
     /// </summary>
     void WalkToStore(World world, int slot, string id, Vector2 spot, byte mode, TaskType row)
     {
-        var at = world.Buildings.Find(id)?.Position ?? FixtureRegistry.WalkSpot(world, data.Db, id, world.Characters.Next[slot].Position);
+        var from = world.Characters.Next[slot].Position;
+        var at = world.SystemOf<Production.ProductionSystem>()?.MachineGoal(world, id, from) ?? FixtureRegistry.WalkSpot(world, data.Db, id, from);
         if (at is { } floor) TaskStart.Walk(world, slot, floor, mode, row, TaskSource.Goal);
         else TaskStart.Walk(world, slot, spot, mode, row, TaskSource.Goal);
     }

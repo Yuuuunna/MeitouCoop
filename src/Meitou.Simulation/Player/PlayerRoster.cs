@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+using Meitou.Data.Gameplay;
 using Meitou.Simulation.Construction;
 using Meitou.Simulation.Factions;
 using Meitou.Simulation.Items;
@@ -41,6 +44,11 @@ public sealed class PlayerRoster
     /// The player ids bound to a faction (<see cref="Bind"/>), in the order bound.
     /// </summary>
     readonly List<(string PlayerId, PlayerFaction Faction)> _bindings = [];
+
+    /// <summary>
+    /// Member ids currently joining with unaccepted server rules (<see cref="PlayerSeat.AwaitingRules"/>); runtime only, never saved.
+    /// </summary>
+    readonly HashSet<string> _awaitingRules = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The <see cref="PlayerState"/> of each seat, by <see cref="PlayerSeat.Id"/> (<see cref="ViewOf"/>); the first is <see cref="World.Player"/>.
@@ -167,6 +175,25 @@ public sealed class PlayerRoster
         }
 
         return count;
+    }
+
+    /// <summary>
+    /// Fills <paramref name="counts"/> with <see cref="HumanMembersOf"/> of every faction that has a member, in one pass over the seats and the
+    /// bindings: a binding to a faction no remote seat plays is a member without looking through the seats.
+    /// </summary>
+    internal void CountHumanMembers(Dictionary<PlayerFaction, int> counts)
+    {
+        counts.Clear();
+        foreach (var seat in _seats)
+        {
+            if (seat.Id > 0) CollectionsMarshal.GetValueRefOrAddDefault(counts, seat.Faction, out _)++;
+        }
+
+        foreach (var (playerId, bound) in _bindings)
+        {
+            ref int count = ref CollectionsMarshal.GetValueRefOrAddDefault(counts, bound, out bool counted);
+            if (!counted || !IsSeatedOn(playerId, bound)) count++;
+        }
     }
 
     /// <summary>
@@ -366,6 +393,33 @@ public sealed class PlayerRoster
     internal Data.Gameplay.FactionRelations? Relations { get; set; }
 
     /// <summary>
+    /// The lists of <see cref="SideOf"/> by faction, and what they were made from.
+    /// </summary>
+    sealed record Sides(FactionRelations? Relations, int Revision, int Version, ConcurrentDictionary<int, PlayerFaction[]> Lists);
+
+    /// <summary>
+    /// The sides worked out since a treaty, a coalition or the factions last changed.
+    /// </summary>
+    volatile Sides? _sides;
+
+    /// <summary>
+    /// The human factions on the side of <paramref name="faction"/> in roster order: itself, permanent allies and coalition mates
+    /// (<see cref="FactionRelations.IsTacticalAlly"/>). Kept until one of those changes; workers may ask.
+    /// </summary>
+    internal PlayerFaction[] SideOf(int faction)
+    {
+        var relations = Relations;
+        int revision = relations?.SidesRevision ?? 0;
+        var sides = _sides;
+        if (sides is null || sides.Relations != relations || sides.Revision != revision || sides.Version != Version)
+            _sides = sides = new Sides(relations, revision, Version, []);
+
+        if (sides.Lists.TryGetValue(faction, out var known)) return known;
+
+        return sides.Lists[faction] = [.. _factions.Where(f => f.Index == faction || relations?.IsTacticalAlly(f.Index, faction) == true)];
+    }
+
+    /// <summary>
     /// Whether <paramref name="c"/> may use the production building or storage <paramref name="site"/> (work it, haul to and from it, move items in
     /// and out): checks inn rental exclusivity, ownership, or <see cref="BuildSite.UseAccess"/> against the actor's faction.
     /// </summary>
@@ -412,6 +466,33 @@ public sealed class PlayerRoster
         if (site.EntryAccess == Data.Gameplay.AccessTier.Public) return true;
 
         return Relations is { } rel && rel.AllowsAccess(site.EntryAccess, actorFaction, site.Owner);
+    }
+
+    /// <summary>
+    /// Whether faction <paramref name="actorFaction"/> may repair a building, door or gate owned by <paramref name="ownerFaction"/>: its own, or
+    /// another played human faction's that is a permanent treaty ally or coalition mate (<see cref="Data.Gameplay.FactionRelations.IsTacticalAlly"/>).
+    /// </summary>
+    internal bool MayRepair(int actorFaction, int ownerFaction) =>
+        AlliedBases.CanManage(actorFaction, ownerFaction)
+        || IsPlayed(ownerFaction) && Relations is { } rel && rel.IsTacticalAlly(actorFaction, ownerFaction);
+
+    /// <summary>
+    /// Whether faction <paramref name="actorFaction"/> may build inside outpost <paramref name="town"/>: its own, or another played human faction's
+    /// unfrozen outpost whose <see cref="Construction.PlayerTown.AllyBuildAccess"/> permits permanent treaty allies or coalition mates.
+    /// </summary>
+    internal bool MayBuildInTown(World world, Construction.PlayerTown town, int actorFaction)
+    {
+        if (town.Owner == actorFaction) return true;
+        if (!IsPlayed(town.Owner) || world.Offline.Frozen(town.Owner)) return false;
+        if (AlliedBases.Allows(actorFaction, town.Owner)) return true;
+        if (town.AllyBuildAccess == Construction.OutpostBuildAccess.Off || Relations is not { } rel) return false;
+
+        return town.AllyBuildAccess switch
+        {
+            Construction.OutpostBuildAccess.Ally => rel.Treaty(actorFaction, town.Owner) == Data.Gameplay.FactionTreaty.Allied,
+            Construction.OutpostBuildAccess.Coalition => rel.IsTacticalAlly(actorFaction, town.Owner),
+            _ => false,
+        };
     }
 
     /// <summary>
@@ -613,7 +694,14 @@ public sealed class PlayerRoster
     /// </summary>
     internal PlayerFaction AddFaction(int faction)
     {
-        var added = new PlayerFaction { Index = faction, Roster = this, Ordinal = _factions.Count };
+        var added = new PlayerFaction
+        {
+            Index = faction,
+            Roster = this,
+            Ordinal = _factions.Count,
+            BanditsLoot = _factions[0].BanditsLoot,
+        };
+
         _factions.Add(added);
         Reindex();
         return added;
@@ -625,12 +713,31 @@ public sealed class PlayerRoster
     internal PlayerSeat AddSeat(PlayerFaction faction) => AddSeat(faction, null);
 
     /// <summary>
+    /// Marks <paramref name="playerId"/> as awaiting server join rules acceptance before its seat enters the world.
+    /// </summary>
+    internal void MarkAwaitingRules(string playerId) => _awaitingRules.Add(playerId);
+
+    /// <summary>
+    /// Clears the awaiting-rules mark for <paramref name="playerId"/>.
+    /// </summary>
+    internal void ClearAwaitingRules(string? playerId)
+    {
+        if (playerId is not null) _awaitingRules.Remove(playerId);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="playerId"/> is marked as awaiting server join rules acceptance.
+    /// </summary>
+    internal bool IsAwaitingRules(string? playerId) => playerId is not null && _awaitingRules.Contains(playerId);
+
+    /// <summary>
     /// Adds a seat playing <paramref name="faction"/> for the player <paramref name="playerId"/> (null: none), named <paramref name="playerName"/>,
     /// numbered after the last. A player id not bound yet is bound to the faction (<see cref="Bind"/>).
     /// </summary>
     internal PlayerSeat AddSeat(PlayerFaction faction, string? playerId, string? playerName = null)
     {
-        var added = new PlayerSeat(_seats.Count, faction) { PlayerId = playerId, PlayerName = playerName };
+        bool awaitingRules = IsAwaitingRules(playerId);
+        var added = new PlayerSeat(_seats.Count, faction) { PlayerId = playerId, PlayerName = playerName, AwaitingRules = awaitingRules, Away = awaitingRules };
         _seats.Add(added);
         _views.Add(new PlayerState(added));
         if (playerId is not null) Bind(playerId, faction);
@@ -806,6 +913,35 @@ public sealed class PlayerRoster
         }
 
         return keys;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="key"/> holds a seat on <paramref name="faction"/> (seat 0 only when <paramref name="hostPlays"/>).
+    /// </summary>
+    internal bool HasSeatOn(PlayerFaction faction, string key, bool hostPlays)
+    {
+        foreach (var seat in _seats)
+        {
+            if (seat.Faction == faction && (seat.Id > 0 || hostPlays) && seat.MemberKey == key) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="key"/> belongs to <paramref name="faction"/>: holds a seat on it (seat 0 only when <paramref name="hostPlays"/>)
+    /// or is bound to it (<see cref="Bindings"/>).
+    /// </summary>
+    internal bool IsMember(PlayerFaction faction, string key, bool hostPlays)
+    {
+        if (HasSeatOn(faction, key, hostPlays)) return true;
+
+        foreach (var (playerId, bound) in _bindings)
+        {
+            if (bound == faction && playerId == key) return true;
+        }
+
+        return false;
     }
 
     /// <summary>

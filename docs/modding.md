@@ -1,6 +1,6 @@
 # Code mods (C#)
 
-**Status: implemented, code-mod API version 9 (1 to 8 still run; [Versioning](#versioning)).** Meitou's own in-process loader,
+**Status: implemented, code-mod API version 10 (1 to 9 still run; [Versioning](#versioning)).** Meitou's own in-process loader,
 Lib.Harmony shipped by the game as the sanctioned patching library, and a registration surface kept to the cases where a patch would silently
 break an invariant. No BepInEx.
 RE_Kenshi plugin DLLs are never loaded: wishlist plugins get built in, or ported to this API as workshop mods of their own ([rekenshi](formats/rekenshi.md)). Code:
@@ -208,8 +208,9 @@ settings, terrain and navigation types resolve in `Meitou.Simulation`; a mod bui
   assemblies stay bound to its exports). One difference: of two mods with one id, or two incompatible ones, the later is refused once the
   earlier's code loaded, even if the earlier then fails to initialize.
 - `GameDatabase.CodeEdits` holds a fingerprint of each mod's merged changes (the same on every machine and in every language for the same
-  changes); the navmesh cache key takes them ([simulation](simulation.md#navmesh)) as it stamps the data files, so a mod whose changes differ
-  from one start to the next rebuilds the navmesh at every start.
+  changes: rooted paths under the mod's folder, the game install or its Workshop folder normalize to machine-independent tokens and filename
+  slashes normalize to `/`); the navmesh cache key takes them ([simulation](simulation.md#navmesh)) as it stamps the data files, so a mod whose
+  changes differ from one start to the next rebuilds the navmesh at every start.
 - The game's own runs read the data with the phase; `--no-population` runs it but no `Initialize` (no population is made),
   `--list-starts` runs it before listing the starts, and
   `--data-check`, the launcher and the developer tools read the data files without it.
@@ -805,9 +806,9 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
 - **Items used up:** a registered system implementing `IItemUseObserver` receives `ItemUsedUp(World, in ItemUsed)` inside the step that
   used an item, once the item has changed: the tick, the `ItemUseKind`, the item record's string id, the user (none for a machine, a
   research order or an upgrade pulling from the building's own stock), the building it went into or came from (a construction, machine or
-  research bench site, a cut fixture; else null), the amount (charges for `Eaten`, `FirstAid` and `Ammunition`, where one bolt shot is one
+  research bench site, a cut fixture, a food store bitten from; else null), the amount (charges for `Eaten`, `FirstAid` and `Ammunition`, where one bolt shot is one
   charge; else units) and whether a whole unit left the inventory or storage. The kinds: food bites (each bite, the eater's own, its
-  backpack's or a squad mate's backpack's food; a limb counts as the bite it gave), first-aid, robot and splint kit charges spent, crossbow
+  backpack's or a squad mate's backpack's food, or a food store's with a full bag; a limb counts as the bite it gave), first-aid, robot and splint kit charges spent, crossbow
   shots, building materials delivered or pulled from the building itself (a later dismantle's refund is not reported), tools broken
   cutting locks or shackles, maps read, blueprints learned, machine inputs (production, crafting, generator fuel, farm water, furnace
   smelting), research costs, and the units of the clicked stack a mod's item use took out of the user's inventory, whatever the handler
@@ -882,6 +883,17 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   read of the ask, the character's own state and world state the tick has settled. A throw or an answer that is negative or not finite keeps
   the rate; the filter is still asked for the rest of that tick and not from the next, and the fault enters the state hash. Without a filter
   nothing is asked. Engine API, not in the original.
+- <a id="shelter"></a>**Shelter:** a registered system implementing `IShelterSource` (`Meitou.Simulation.Weather`) shelters places no building of the game
+  covers (caves, tents, awnings): `ShelterAt(World, in ShelterAsk)` answers for a point (a character's feet, a building's position) `None`, `Roof`
+  (the region's weather does not reach a character or take a corpse's flies, no rain on a farm or rain collector)
+  or `Enclosed` (also no acid ground, burning or gas, no wind for a generator, a light building works by day, and the weapon's
+  indoors modifier in the fight and on the HUD). The most sheltered answer of all
+  mods counts. It makes no building: `Sight.Inside`, floors, ownership, orders, sight and what is drawn (rain, lamps, a turning rotor) stay as they
+  are, acid water still burns, and the game's own `is shelter` buildings keep stopping acid rain alone. Asked in the parallel phases for each
+  character and each light, farm, rain collector and wind generator not in a building, every update: quick, thread-safe,
+  a pure read of the ask and world state the tick has settled. A throw or
+  an unknown answer is `None`; the source is still asked for the rest of that tick and not from the next, and the fault enters the state hash.
+  Without a source nothing is asked. Engine API, not in the original.
 - **Combat reads** (`Meitou.Simulation.Combat` / `Bodies`; pure reads of the settled tick, any thread): `CombatSystem.AttackSkill(world, slot)`
   (the melee attack skill every blow is contested with: the fist rating unarmed, else trained melee attack plus the gear's and weapon's attack
   bonus, indoors modifier, less the dust penalty), `MeleeDefence(world, slot, guard)` (the block contest's defence) and `EffectiveDodge(world,
@@ -913,17 +925,38 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
 - **Removals:** a registered system implementing `IRemovalVeto` (`Meitou.Simulation.Bodies`) is asked `Keep(World, in RemovalAsk)` before the
   engine takes a character, body or platoon out of the world for a `RemovalKind`: `CorpseDecayed` (12 game hours), `CorpseUnloaded` (in a zone
   not loaded), `PlatoonDespawned` (a platoon the population does not keep leaves the loaded world: despawned as it unloads, or thinned member by
-  member; kept, it unloads with its characters stored and a knocked-out member in the zones holds it loaded, as for a kept one) and
-  `PlatoonOrphaned` (an off-screen platoon not kept and not wanted counts towards its 60 s despawn; kept, the timer starts again); more kinds
-  may come. `RemovalAsk.Platoon` is the platoon's id (`world.Platoons.Find`) for a platoon kind, -1 otherwise, and `Character` none. True keeps
-  it this time; it is asked again when the rule would take it next. Vetoes run in system order until one keeps it: serially for the corpse kinds
-  and `PlatoonDespawned`, on any thread for `PlatoonOrphaned` (the off-screen step is parallel), so a veto is quick, thread-safe and a pure read
-  of the ask and of world state the tick has settled. A throw lets the removal go ahead; the veto is still asked for the rest of that tick, not
-  from the next, and the fault enters the state hash. A squad stored off screen takes its dead with it, unasked, as does a server operator's
-  RCON `remove`. Engine API, not in the original.
+  member; kept, it unloads with its characters stored and a knocked-out member in the zones holds it loaded, as for a kept one),
+  `PlatoonOrphaned` (an off-screen platoon not kept and not wanted counts towards its 60 s despawn; kept, the timer starts again) and
+  `WildSquadDropped` (below); more kinds may come. `RemovalAsk.Platoon` is the platoon's id (`world.Platoons.Find`) for a platoon kind, -1
+  otherwise, and `Character` none for a platoon kind. True keeps it this time; it is asked again when the rule would take it next. Vetoes run in
+  system order until one keeps it: serially for the corpse kinds, `PlatoonDespawned` and `WildSquadDropped`, on any thread for `PlatoonOrphaned` (the
+  off-screen step is parallel), so a veto is quick, thread-safe and a pure read of the ask and of world state the tick has settled. A throw lets the
+  removal go ahead; the veto is still asked for the rest of that tick, not from the next, and the fault enters the state hash. A squad stored off
+  screen takes its dead with it, unasked, as does a server operator's RCON `remove`. Engine API, not in the original.
+  A veto finds the characters of a platoon in its squad while it is in the world, in `Platoon.Stored` when stored off screen and, for a save's
+  platoon off screen (made since the load or not), in `Platoon.Saved` (`LastingIds.IdOf`, Character ids, below).
+  `WildSquadDropped` is asked when a sector's homeless squad or a nest's would leave the world unkept: with kept wild squads off, as its site unloads
+  or it walks into an unloaded sector; with them on, as its sector unloads with more squads than it keeps or it walks into an unloaded sector that is
+  full. It is asked member by member (`Character`, living or dead while in the world) until one is kept, and not for a squad nobody in lives. Kept,
+  the site keeps the squad, as it keeps a town's occupier, and makes it again where it stood when it loads, asking no more until then (but for slaves
+  whose master is dropped meanwhile). The slave squads of the site that obey it are kept with it, unasked, and so are theirs; one whose master is
+  dropped is asked for itself. With kept wild squads on, that takes in the slaves of a dropped master that a wild site keeps out of the world
+  already, who have no `CharacterId`: asked once, `Character` none and `Stored` the squad, whose members a veto tells by `Cold.LastingId`.
+  A kept squad that is not intact is not charged to its nest's pool and does not lower its faction's
+  prosperity, as an intact one is not. One kept past the sector's count takes a place in it, so the next squads to leave there find it full: keep only
+  what you need. A save made while the site is unloaded holds a kept squad's members, living and dead (as every squad a wild site keeps). After a
+  load a kept squad is a save's platoon, asked as one; as any platoon off screen it may meet an enemy, which `IOffscreenFightRule` decides, not
+  this veto, and a nest's that lost most of its members is made afresh from its template as its nest loads, as the original's, unasked.
   **Observed** by a scratch run (not in the repo) of the roaming town without kept roamers: a veto keeping nothing keeps the hashes on
   1 and 4 threads; keeping `PlatoonDespawned` stores the leaving platoons' characters; keeping both kinds stops the orphan timer, the same
   hashes and asks on 1 and 4 threads; a throwing veto is asked once and hashed.
+  `WildSquadDropped` **Verified** by `WildTests` (synthetic sectors and a nest): a Faithful unload keeps a vetoed squad (by a dead member too), with
+  its slaves unasked, and it comes back where it stood; an unload and a refile past a full sector keep one; slaves are asked for as their master is
+  dropped, those out of the world too, and stay kept; slaves of slaves go or stay with their master, and kept slaves obey the squad he comes back
+  as; a kept nest squad not intact is not charged to its pool; a squad nobody in lives, and an unload
+  within the sector's count, ask nothing; a veto keeping nothing gives the hash without one, kept wild squads on or off; a throw
+  drops the squad, unless another veto keeps it; the same hash on 1 and 4 threads; kept squads in `KeptIds()`; saved either side of a load, it comes
+  back, its dead with it, and is kept as a platoon, also loaded far from it, past the orphan timer (`IdOf`).
 - **Part maximum:** a registered system implementing `IPartMaxFilter` (`Meitou.Simulation.Bodies`) is asked `Max(World, in PartMaxAsk)` for each
   body part of each character at the start of its body step, before its medical tick: the tick, character, part index, its LOCATIONAL_DAMAGE id
   and `HealthPart.StoredMaxHp` (base x multiplier x scale - wear, the original's `HealthPartStatus::maxHealth` `FUN_140296c70`, **Verified**).
@@ -1151,7 +1184,8 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
 - **Look extras:** `AddLookExtras(context => extras)` (`ModLooks`, `src/Meitou.Data/Characters`) adds to how people are drawn. The source is
   asked each time a person's look is built (`CharacterAppearance.Build`: in the world, the editor's previews, a loaded save; not animals), with
   `LookExtrasContext`: the `Look` record (read only, so a value from the mod's editor rows is at hand), `Race`, `Female` and the `Head` drawn. It
-  answers null, or `LookExtras` with `PoseWeights` (shape keys by pose name, set over the look's own; 0 takes one off), `Tints` and `Body`.
+  answers null, or `LookExtras` with `PoseWeights` (shape keys by pose name, set over the look's own; 0 takes one off), `Tints`, `Body` and
+  `Bulges` (bind-space `LookBulge` lists drawn live in the world, portraits and character editor previews).
   A `LookBody(Mesh) { Texture, Normal, Mask, PartMap }` is drawn in place of the race's body (FCS paths found as a race's own; null: none; the
   race's strong and skinny normal maps are left out, being made for its mesh), so an editor row can offer body types within one race; the last
   mod that names one wins. A `LookTint` lays a colour over a disk of the skin: on `LookArea.Body` or `LookArea.Head` (the HEAD's
@@ -1159,11 +1193,13 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   brightness (its largest channel) and takes the `Colour`'s hue and
   saturation by `Strength`, fading over the outer `Softness` of the radius and above `MaxLightness`; `Side` (`Both`, `Left`, `Right`: the
   character's own, by the side of the mesh) limits it to one half, as both eyes share one patch of the head texture. Every mod's extras are merged
-  in registration order (pose weights set over one another), at most `ModLooks.MaxTints` (4) tints a look. The renderer reads them when it builds
-  the look, so they cost nothing per frame: the body's material gets a companion record in the material table with the tints
-  (`CharacterLookTints`), and the shaders get the tints' code only when a source is registered, so without one they are as before. A look is
-  built again whenever it changes (an editor change, equipment, a load), so a source answers from the look alone. It may run on any thread: quick,
-  no world state, the same answer for the same arguments; a throw, a pose weight that is not a number, a body without a mesh or a tint out of
+  in registration order (pose weights set over one another, `Bulges` concatenated in registration order with zero-push entries skipped), at most
+  `ModLooks.MaxTints` (4) tints a look. The renderer reads them when it builds the look (on load, equipment change or an editor step, throttled to
+  at most every 0.12 s while a slider is dragged), so they cost nothing per frame once settled: the body's material gets a companion record in the
+  material table with the tints (`CharacterLookTints`), the shaders get the tints' code only when a source is registered, and `Bulges` are baked
+  once on the GPU (`CharacterBulgeArena`) with editor slider glides reusing a scratch ring. A look is built again whenever it changes (an editor
+  change, equipment, a load), so a source answers from the look alone. It may run on any thread: quick, no world state, the same answer for the
+  same arguments; a throw, a pose weight that is not a number, a body without a mesh, an invalid bulge (`LookBulge.Problem()`) or a tint out of
   its ranges adds nothing to that look and is logged once. Engine API, not in the original.
 - <a id="look-bulges"></a>**Look bulges:** in `Initialize`, `context.AddLookBulges()` returns the mod's own layer (`ModLookBulges`,
   `src/Meitou.Simulation`; only from there); a mod may add several (muscle, weight). In a serial phase its systems call `layer.Set(cold, bulges)`
@@ -1175,6 +1211,14 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   - `layer.SetStrength(cold, s)` multiplies each push of the layer by `s` (default 1; 0 draws none; negative turns the pushes around), read back
     by `StrengthOf`; set the shapes once and grow them by strength. `layer.Steps = n` rounds strengths to 1/n, so a growing strength rebuilds
     the look only at each step.
+  - `layer.HideableInEditor = true` (default `false`; set in `Initialize` after `AddLookBulges`) marks a simulation layer as hideable in the
+    character editor preview. By default the editor preview keeps every live simulation layer on top of the draft's editable base shape
+    (`LookExtras.Bulges`) from opening onward and while sliders move, in creation and in-play edits alike. When at least one drawn layer on the
+    shown character has `HideableInEditor = true`, both editor interfaces (Faithful MyGUI and native Meitou UI) show one built-in `SHAPES`
+    toggle beside `CLOTHES`; turning it off hides only the hideable layers in the preview (leaving base `LookExtras.Bulges` and non-hideable
+    simulation layers intact in load order). Preview only: never saved with the character and never changes the world. When no layer on the shown
+    character sets it, the toggle stays hidden and the editor renders and costs the same as without it. Checked once per drawn snapshot publish
+    when a layer changes (`CharacterBulges.Draw`, zero extra allocation when unused) and via a null check per editor frame (`HasHideableBulges`).
   - Each bulge is centred `Offset` from `Bone`'s bind position and reaches `Radius`, scaled by `Stretch` per axis (default (1, 1, 1), a ball; a
     longer axis makes an ellipsoid). Its axes are the model's (+Y up, +Z forward), or with `AlongBone` the bone's own as it lies in the bind
     pose, so one ellipsoid follows an arm bone on any race's skeleton. `Direction` (default +Z) picks the side it moves: a vertex moves along
@@ -1186,12 +1230,21 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
     order point by point, and clip far less than moving them apart would. It is not a guarantee between meshes: a triangle is flat between
     its vertices, so a dense body can still poke through a coarse garment whose vertices lie outside the reach. Parts on a bone (weapons,
     hats on the head bone) keep their shape. Normals follow the surface.
-  - The snapshot publishes the combined `CharacterAppearance.Bulges`; a changed layer or look is built again on a worker, keyed by the bulges
-    (one that pushes nothing makes no mesh), so change them in steps, not every tick. Once a mod's tick system faults in a world, its layers
-    are no longer drawn there. `cold.LookBulgeLayers` lists each layer on a character (mod, bulges, strength, drawn) for diagnostics. Display
-    only: not hashed or saved; set them again after a load. Engine API, not in the original.
-  - **Verified** by `OgreMeshBulgeTests` (order kept out and in, all round, stretched and along a bone, normals, falloff, layers in load order
-    with strengths and steps, faulted mods, the mesh cache key).
+  - The snapshot publishes the combined `CharacterAppearance.Bulges`, prepending the base look's `LookExtras.Bulges` ahead of every simulation
+    layer in load order (`CharacterBulges.Draw`), and `CharacterAppearance.WithoutHat` keeps them so Hide Hats never drops body shapes. In the
+    character editor (creation and Plastic Surgeon alike), the preview keeps live simulation layers on top of the draft's editable
+    `LookExtras.Bulges` by default, with the optional built-in `SHAPES` toggle hiding only `HideableInEditor` layers in the preview. Frequency:
+    `AddLookExtras` runs only when a look builds (load, equipment change, or editor step), while `AddLookBulges` layers are read on snapshot
+    publish when a layer changes; the GPU bakes deltas once per unique bulge set (`CharacterBulgeArena`, bounded and LRU-evicted, zero allocation
+    when unused) instead of rebuilding meshes on the processor, though changing simulation layers in steps rather than every tick still avoids
+    unnecessary cache churn. Once a mod's tick system faults in a world, its simulation layers are no longer drawn there (base
+    `LookExtras.Bulges` remain). `cold.LookBulgeLayers` lists each simulation layer on a character (mod, bulges, strength, drawn) for
+    diagnostics. Display only: not hashed or saved; set simulation layers again after a load (editor slider keys live on the look record). Engine
+    API, not in the original.
+  - **Verified** by `OgreMeshBulgeTests` and `CharacterBulgeGpuTests` (order kept out and in, all round, stretched and along a bone, normals,
+    falloff, `LookExtras.Bulges` merge and validation, prepending ahead of simulation layers, `HideableInEditor` preview filtering, `WithoutHat`
+    preservation, faulted mods, GPU position/normal parity against `OgreMeshBulge` on real Kenshi meshes including folded face morphs, Metal MSL
+    translation, bounded arena eviction and zero-growth editor scratch ring).
 - **Medical meters:** `AddMedicalMeter(label)` returns a `ModMeter` (`ModMeters`, `src/Meitou.Simulation/Bodies`): a bar on the medical panel after
   Hunger, in registration order. The mod's system sets a character's `MeterReading(Green, Value) { Yellow, Red, Arrows, Tooltip }` in the tick with
   `meter.Set(cold, reading)` (the character's own partition in a parallel phase) and hides it with `Clear`; layers are width fractions clamped to
@@ -1376,10 +1429,13 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   renames, and while an NPC's platoon leaves the world and comes back, where `CharacterId` is new for every world. All mods share the one id, so
   each keys its own data by it. `world.LastingIds.Find(id)` is the character in the world now, dead or alive, else none (never given in this line of
   saves, its squad off screen, or gone for good); `world.LastingIds.KeptIds()` lists the ids of every character the game still keeps, dead or alive
-  (in the world, in a squad stored off screen, in a loaded save's record still kept), so an id a mod holds that is not among them belongs to a
-  character gone for good (killed and removed, its platoon despawned or wiped out) and its data may be dropped; it scans the world, so call it now
-  and then (after a load, once a game day), not per character per tick. `CharacterCold.LastingId` and `CharacterSnapshot.LastingId` read the id
-  without giving one (none until asked), the snapshot's for interface sources. `GetOrGive` runs on the thread that ticks the world, between ticks or
+  (in the world, in a squad stored off screen, a platoon's or an unloaded wild site's, in a loaded save's record still kept), so an id a mod
+  holds that is not among them belongs to a character gone for good (killed and removed, its platoon despawned or wiped out) and its data may be
+  dropped; it scans the world, so call it now and then (after a load, once a game day), not per character per tick. `CharacterCold.LastingId` and
+  `CharacterSnapshot.LastingId` read the id without giving one (none until asked), the snapshot's for interface sources; `world.LastingIds.IdOf`
+  reads that of a member of a save's NPC platoon, made since the load or not (`Platoon.Saved.Members`; none while it is in the world or once the
+  saved record no longer holds it), a pure read safe in any phase of the tick, a parallel one included. `GetOrGive` runs on the thread that
+  ticks the world, between ticks or
   in a serial phase; it throws in a parallel phase and during a save, from the capture until the next tick (which covers `IModSaveData.Write`),
   whether or not the character has an id, so saving never changes the world's ids or loses one. A mod therefore gives the id when it first stores
   data for a character and reads `CharacterCold.LastingId` in its `Write` (a throw there is logged and that mod's data is not written). Ids are
@@ -1568,6 +1624,24 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   (RGB 0 to 1), `Subtitle` (extra line under the tag, at most 200 characters) and `SubtitleColour` (RGB 0 to 1); any null field keeps the
   previous value. Sources apply in registration order with zero per-character heap allocation; a source that throws or returns a blank/overlong
   text or non-finite colour is logged once and dropped. Without a source nothing is asked.
+- **Interior opener filter:** `registration.AddInteriorOpenerFilter(context => opens)` decides which characters open the building they stand
+  in (roof off, upper floors hidden). Without a filter the viewer's own characters do, all of them, also a squad nobody can select
+  (`Squad.Independent`), and nobody else. The filter runs on the host thread each frame for each character inside a loaded building, so it
+  must be cheap and must not touch the world. `UiInteriorOpenerContext` gives `Character` (`CharacterSnapshot`), `Building` (its placement
+  id, as in `ModFrame.ShownFloors`), `Own` (one of the viewer's own characters), `Followed` (the camera follows it) and `Opens` (whether it
+  opens the building by default or after earlier filters). True lets the character open the building, whoever it is; false keeps it from
+  opening it; null keeps `Opens`. So a town's own guards and shopkeepers can walk in and out under closed roofs, and a followed stranger or
+  an ally can open the house it enters. One of the viewer's own characters that does not open its building is treated in there as anyone
+  else: with the `closedinteriors` switch on it is not drawn, posed, clicked or box selected while the building is closed over it, and its
+  task bar does not show; its name tag stays (`AddNameTagOverrides` hides it) and its portrait still selects it. It shows again as soon as
+  another character or build mode opens the building. A building whose last opener left, or is refused from now on, stays open for the usual
+  10 s of game time. What build mode opens for furniture is not asked about. A carried character counts where its carrier stands, and
+  `ModFrame.ShownFloors` holds the last frame's view while the filter runs. What needs the building in the view waits while it is closed:
+  `ModFrame.HideSurfaceOutside` and the camera's way down into a basement. The simulation takes a building with one of the viewer's own
+  characters in it as shown whatever the filter answers, so the lines said there and the reactions they carry (a guard's to an intruder) stay
+  the same; a building opened for someone else counts as shown too. Filters run in registration order, the last answer wins; one that throws
+  is logged once and dropped, and it goes with its mod's registration. Without a filter nothing is asked;
+  with one, a frame costs about 0.1 ms more at 60 to 100 characters on a low-end laptop. Engine API, not in the original.
 - **Map marker filter:** `UiRegistration.AddMapMarkerFilter(filter)` filters the game's own world map markers: `filter` gets a
   `UiMapMarkerAsk` for each place (towns, villages, camps, nests, ruins, the player's outposts; their New Discovered mark and label go with
   them), tracked squad, player character, another clan's character on a server host's or admin's map and the camera each frame the map is
@@ -1804,9 +1878,20 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   and `Find(id)` read the mod's patches in force; a loaded save brings its patches back, so a mod reads them rather than keeping a list.
   `ReadSamples` and `HeightAt` read the ground with every patch in force, `ReadBaseSamples` and `BaseHeightAt` as the world was made.
 - <a id="map-patches"></a>**Map patches:** `context.Maps` (API 6) paints the world's maps ([map patches](game/map-patches.md)): the ground paint,
-  the biomes and the areas (`MapKind`). `Set(MapPatch)` queues a patch under an id of the mod's (prefixed with the mod's id), in place of the
-  mod's patch of that id over the same map; `Remove(kind, id)` queues its removal. The world applies them at its next tick, or before the next
-  frame while paused. `Ids(kind)` and `Find(kind, id)` read the mod's patches in force; a loaded save brings its patches back.
+  the biomes, the areas, and per-zone static-content suppression (`MapKind.Clear`, composed by bitwise OR with `MapPatch.ClearFeatures`,
+  `MapPatch.ClearBuildings`, and `MapPatch.ClearAll`). `Set(MapPatch)` queues a patch under an id of the mod's (prefixed with the mod's id), in
+  place of the mod's patch of that id over the same map; `Remove(kind, id)` queues its removal. The world applies them at its next tick, or before
+  the next frame while paused. `Ids(kind)` and `Find(kind, id)` read the mod's patches in force; a loaded save brings its patches back.
+  `SetOrigin(zoneX, zoneZ)` and `SetOrigin(zoneX, zoneZ, cameraShiftX, cameraShiftZ)` shift the virtual zone origin for continuous foliage seeds
+  and world-space shaders, holding back tick-ahead so the optional camera shift lands atomically on the same frame; `Origin` reads the active
+  origin.
+- <a id="world-shift-and-hibernation"></a>**Building hibernation and coordinate shifts:** `BuildingRegistry.SetHibernated(world, site, hibernated,
+  position)` parks a player building off-map while preserving its exact `Id`, `Town`, `Parent`, and machine storage across saves (`meitou
+  hibernated` and `meitou hibernated y`, written only while true). Hibernated sites leave rendering, navmesh, fixtures, power grids, crafting,
+  build gizmos, and shops, and an outpost whose non-destroyed sites are all hibernated hides from `OutpostView` and refitting while remaining in
+  `BuildingRegistry.Towns`. `OrderQueue.ShiftPoints(delta)` shifts queued move points, and `WorldShift.ShiftCoordinates(world, deltaXz,
+  groundHeight, shiftBuilding, shiftUnloadedPlatoons)` shifts non-hibernated runtime buildings, outposts, characters (preserving active paths and
+  invalidating stale in-flight path replies), squads, loaded platoons, and ground items in serial phases.
 - <a id="world-objects"></a>**World objects:** `AddWorldObjects(pick)` gives the nearest of the mod's objects along a pick's ray
   (`UiWorldObject(id, name, position, t) { Quick }`). For a right click's target and the pointer it competes with the game's own targets: its
   menu has the rows mods add through `AddMenuVerbs` for a `UiMenuTargetKind.ModObject` target (`Id`: the object's, `Record`: the mod's id),
@@ -2155,16 +2240,19 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
 - **Character panel status:** `registration.AddCharacterStatus(context => status)` gives the character panel's status box (the bounty panel's
   `BountyText`) a `UiCharacterStatus` of two kinds. A labelled one, `new UiCharacterStatus(label, value, tooltip)`, is a status of the mod's own for a
   character the game shows no status, slave state, kidnapping or bounty for: the bounty panel shows, the label in the Title colour, the value (null or
-  blank: none) in Main, the tooltip (null: none) the panel's; a game status always wins. A value only, `UiCharacterStatus.Beside(value)` (an empty
-  label), goes beside a game status that has no value of its own ("Slave", "Leader", "Kidnapped" and the like; the crime timer and the bounty amount
-  keep theirs), in its value column in the Main colour; its tooltip is not used. `registration.AddCharacterStatusValue(context => value)` gives
+  blank: none) in Main, the tooltip (null: none) the panel's; a game status always wins. A value only, `UiCharacterStatus.Beside(value, tooltip)` (an
+  empty label), goes beside a game status that has no value of its own ("Slave", "Leader", "Kidnapped" and the like; the crime timer and the bounty amount
+  keep theirs), in its value column in the Main colour. Every mod's value shows, in registration order (at most 8): the first, then the next ones
+  while they share 24 characters, so keep a value short ("VOL 35"). Under the game status's tooltip come the values with a tooltip or without room on
+  the row: the value as a heading, then its tooltip, a row per line, a tab between a row's label and its value, either with an optional leading
+  `#rrggbb` tag. `registration.AddCharacterStatusValue(context => value)` gives
   `Beside(value)` and is asked only for a game status without a value; an `AddCharacterStatus` source is asked for any character the panel shows. Null
   is none, a value-only status with a null or blank value is none, and a label of blanks is logged once and dropped. All sources are one list in
-  registration order: of each kind, the first source that gives one is shown and a later one is left out and logged once; a source of the other kind
+  registration order: the first source that gives a labelled status is shown and a later one is left out and logged once; a source of the other kind
   is passed over. The source gets `UiCharacterContext` as a panel line's does. Label and value cut to 64 characters on one line; a source that throws
   is logged once and dropped. It runs whenever the HUD is arranged, so it must be cheap and must not touch the world. **Verified** by
-  `CharacterPanelLinesTests` (first status and first value win, blank skipped or dropped, cut, fault dropped; with the installed HUD layout: label and
-  value in `BountyText` for a character with no game status, and a value beside "Slave"). Engine API, not in the original.
+  `StatusValueTests` (shared row in registration order, overflow into tooltip, value tooltip rows and colours, `AddCharacterStatusValue`, first
+  labelled status wins, throwing source dropped once, 8-value limit, no-mod no-op). Engine API, not in the original.
 - **Line style:** item tooltip lines, character panel lines and town panel lines take `Style = new UiLineStyle(Label, Value, Icon)` (an init
   property): `Label` and `Value` are text colours (RGB 0 to 1, alpha not used; not finite: none; clamped) over the panel's own (a button's
   caption takes the colour of the text it shows), and `Icon` an image file path (as a `UiNode`'s `Image`, e.g.
@@ -2222,6 +2310,36 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   while a text box or the console has the keyboard). None of them touches the simulation. The scripts run in the world's tick
   ([Lua in the tick](simulation.md#lua-in-the-tick)): the store keeps the values under a lock and copies changes into the config on the
   interface's thread each frame and before the settings are saved. Engine API, not in KenshiLua.
+- **Lua compatibility** (**Observed** in KenshiLua's
+  [MyGUI reference](https://github.com/Genpretz/KenshiLua/blob/e0833fc31c17d34a25fbe463e0fa0df41e264da7/docs/MyGUIReference.md)
+  and `ActivePlatoonBinding`). The widget methods `setPosition`, `setSize` and `setCoord` take `MyGUI.IntPoint`, `MyGUI.IntSize` and
+  `MyGUI.IntCoord` respectively or separate numbers. Meitou reads `getPlatoon():getSquadSize()` from the whole squad roster,
+  including members outside the Lua scan and births earlier in the callback. `MyGUI.Gui` finds named widgets in the mod's sandbox.
+  `MyGUI.InputManager` tracks that sandbox's key focus and reads pointer position and held modifiers from the host. `findWidget` and
+  `resetKeyFocus` also work through the legacy MyGUI helpers. A mod's own `mygui.ui` module takes precedence over the built-in shim.
+- **Observed** in [KenshiLua's bindings](https://github.com/Genpretz/KenshiLua/tree/e0833fc31c17d34a25fbe463e0fa0df41e264da7/src/Bindings/Kenshi)
+  (`Character`, `MedicalSystem`, `UseableStuff`, `StdSet`, `RootObjectFactory`). `isSlave()` gives a number, `isChained` a boolean field,
+  `isKidnapped()` and `isPrisonerFreeToGo()` booleans. Meitou reads `inWhat:getBuilding():getUseableStuff().currentOperators` as a set
+  of character handles from live fixture occupants or arrived furniture users. `pairs` yields handle and true. `size`, `has` and `toTable`
+  query that snapshot. See [script commands](simulation.md#script-commands) for `setName`, `medical:knockoutForceTimer`,
+  `medical.knockoutTimer` and `createRandomCharacter(faction, position, platoon, template, home, age)`.
+- **Observed** in Kenshi 1.0.68. `MedicalSystem::knockoutForceTimer` (0x1405c75d0) only stores the argument at +0xa0.
+  `RootObjectFactory::createRandomCharacter` (0x1405836e0) defaults a missing template to CHARACTER `random character base` for the player,
+  `random character base-copy` otherwise. The age (KenshiLua default 0) reaches the animal constructor unchanged through 0x140583400 and
+  0x140581770, stored at +0x6fc and +0x700 by 0x1405c8150. Without a platoon, `Faction::choosePlatoon` (0x1406b9c60) takes the player's
+  current platoon unless full or an NPC faction's last platoon, creating a blank one when needed. A home goes to `getOwnerships` (0x1407956a0),
+  shared by the player's faction or the NPC platoon, through `setHomeBuilding` and `addOwnedObject`.
+- **Lua save data:** what a KenshiLua mod writes in its `onPlayerSerialise` (`PlayerInterface::serialise`) handler comes back in
+  `onPlayerLoadFromSerialise` (`PlayerInterface::loadFromSerialise`) when that save is loaded: when each runs and what the GameData holds is in
+  [Lua save data](simulation.md#lua-save-data). `settings` above is for the whole installation, not per save.
+- **Lua globals and order** (**Observed** in KenshiLua's
+  [script loader](https://github.com/Genpretz/KenshiLua/blob/e0833fc31c17d34a25fbe463e0fa0df41e264da7/src/ScriptLoader.cpp)). Mods start,
+  and get every event, in load order; a hot reload keeps the mod's place. They share one script (`LuaRuntime`). A plain `Name = value` stays the
+  mod's own; `_G.Name = value` (or `rawset(_G, ...)`) is seen by every mod, by plain name too unless it has its own global of that name. The
+  last writer wins, and later changes are seen. A shared function runs with its own mod's globals and API, but its instructions, world actions
+  and errors count for the mod that calls it. What a mod shared outlives its stop. Meitou only: a mod's init files share their plain globals
+  (KenshiLua gives each file its own); the libraries and the API are each mod's own copy, read through `_G` but absent from `pairs(_G)` and
+  `rawget(_G, ...)`, so setting `_G.print` does not change another mod's `print`. The `string` table is one for all mods.
 - **Lua bare locals:** MoonSharp 3.0.0-beta.1 (moonsharp-devs/moonsharp#263) starts a bare `local x` inside a generic `for ... in` loop with the
   loop's hidden iterator values, not `nil`. Every Lua chunk the host loads (scripts, `require`d modules, the `meitou.ui` prelude) goes through
   `LuaLocalInitializer` first, which gives each bare `local` outside strings and comments an explicit `= nil`: line numbers stay, error columns

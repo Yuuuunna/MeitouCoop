@@ -679,8 +679,14 @@ msgstr "Predefinição do DLSS"
 msgid "FSR version"
 msgstr "Versão do FSR"
 
+msgid "FSR 4 variant"
+msgstr "Variante do FSR 4"
+
 msgid "Which DLSS model runs. Default picks one per render scale; L and M ghost less than K, L at the highest cost."
 msgstr "Qual modelo do DLSS é usado. O padrão escolhe um por escala de renderização; L e M deixam menos rastros que K, L com o maior custo."
+
+msgid "Quality"
+msgstr "Qualidade"
 
 msgid "Quality preset"
 msgstr "Predefinição de qualidade"
@@ -1331,12 +1337,6 @@ msgstr "Os carregadores selecionados colocam os corpos que transportam no chão.
 msgid "How many enemies may swing at one character at once (the game: 1, plus its race's extra slots); the others wait at reach or circle."
 msgstr "Define quantos inimigos podem atacar um personagem ao mesmo tempo (no jogo: 1, além dos espaços extras da raça); os demais aguardam ao alcance ou circulam ao redor."
 
-msgid "Late dodges and blocks"
-msgstr "Esquivas e bloqueios tardios"
-
-msgid "Balance change: a dodge or block that succeeds its roll but starts a moment late still works, instead of failing as in the game. Makes skilled fighters much harder to wear down when several enemies attack at once."
-msgstr "Alteração de equilíbrio: uma esquiva ou bloqueio que obtém sucesso na verificação, mas começa um pouco tarde, ainda funciona, em vez de falhar como no jogo original. Torna lutadores habilidosos muito mais difíceis de derrotar quando vários inimigos atacam ao mesmo tempo."
-
 msgid "Squads keep their people"
 msgstr "Esquadrões mantêm seus integrantes"
 
@@ -1358,8 +1358,8 @@ msgstr "Um esquadrão que retorna à área ao redor dos seus esquadrões recuper
 msgid "Wild squads stay"
 msgstr "Esquadrões selvagens permanecem"
 
-msgid "Animals, bandits and other wild squads keep their characters, wounds and places when the area around them unloads, and are there again when you come back. In the game they are removed and new ones are made."
-msgstr "Animais, bandidos e outros esquadrões selvagens mantêm seus personagens, ferimentos e posições quando a área ao redor deixa de ser carregada, e continuam lá quando você retorna. No jogo original, eles são removidos e novos são criados."
+msgid "Animals, bandits and other wild squads keep their characters, wounds and places when the area around them unloads, and are there again when you come back. Each area keeps at most as many squads as it makes itself; the rest are removed. In the game all of them are removed and new ones are made."
+msgstr "Animais, bandidos e outros esquadrões selvagens mantêm seus personagens, ferimentos e posições quando a área ao redor deixa de ser carregada, e continuam lá quando você retorna. Cada área mantém no máximo tantos esquadrões quantos ela mesma cria; os demais são removidos. No jogo original, todos são removidos e novos são criados."
 
 msgid "Towns keep their schedule"
 msgstr "Habitantes mantêm sua rotina"
@@ -1507,6 +1507,9 @@ msgstr "Configurações padrão restauradas."
 
 msgid "Thanks for the feedback! It is now issue #{1} on GitHub."
 msgstr "Obrigado pelo feedback! Agora é a issue #{1} no GitHub."
+
+msgid "Thanks for the feedback! It is now a post in #suggestions on Discord."
+msgstr "Obrigado pelo feedback! Agora é uma publicação em #suggestions no Discord."
 
 msgid "That key is reserved. Choose another key, or Esc to cancel."
 msgstr "Essa tecla é reservada. Escolha outra tecla ou pressione Esc para cancelar."
@@ -3530,7 +3533,7 @@ msgid "Main menu scene"
 msgstr "Cena do menu principal"
 
 msgid "Show Okran's Pride or the region where you last played in singleplayer or multiplayer. This does not change what Continue loads."
-msgstr "Mostra o Orgulho de Okran ou a regi?o onde voc? jogou pela ?ltima vez, sozinho ou no multijogador. Isso n?o altera o jogo salvo carregado ao continuar."
+msgstr "Mostra o Orgulho de Okran ou a região onde você jogou pela última vez, sozinho ou no multijogador. Isso não altera o jogo salvo carregado ao continuar."
 
 msgid "Where you left off"
 msgstr "Onde você parou"
@@ -3554,13 +3557,25 @@ msgid "The size of the whole interface: text, buttons and windows (100%: as the 
 msgstr "O tamanho de toda a interface: textos, botões e janelas (100%: conforme a altura da janela)."
 
 msgid "Show map pin filters and Shift-click to place pins in singleplayer. Both are always available in multiplayer."
-msgstr "Exibe os filtros do mapa e permite colocar marcadores com Shift + clique no modo individual. No multijogador, ambos est?o sempre dispon?veis."
+msgstr "Exibe os filtros do mapa e permite colocar marcadores com Shift + clique no modo individual. No multijogador, ambos estão sempre disponíveis."
 
 msgid "Show mod information"
 msgstr "Mostrar informação de mods"
 
 msgid "The mods an item or building comes from, shown at the bottom of the item tooltip and the building description."
 msgstr "Os mods de que um item ou edifício provém, no fim da dica do item e da descrição do edifício."
+
+msgid "Item comparison"
+msgstr "Comparação de itens"
+
+msgid "When hovering an unequipped item, show the matching equipped item beside it."
+msgstr "Ao pairar sobre um item não equipado, mostra ao lado o item equipado correspondente."
+
+msgid "Comparison deltas"
+msgstr "Diferenças da comparação"
+
+msgid "On the hovered item's tooltip, show the signed difference on each shared number row."
+msgstr "Na dica do item sob o cursor, mostra a diferença com sinal em cada linha numérica em comum."
 
 msgid "Show names"
 msgstr "Mostrar nomes"
@@ -4212,6 +4227,9 @@ msgstr "O modelo do DLSS. Padrão escolhe pela escala de renderização; L e M d
 msgid "Which FSR runs. Auto picks FSR 4 on AMD graphics cards that run it, else FSR 3.1."
 msgstr "Qual modelo do FSR é usado. Modo automático escolhe o FSR 4 em placas que o suportam; senão, FSR 3.1."
 
+msgid "Which FSR 4.1.2 network runs. Auto lets the library choose; forcing a network only works with the fsr4up-vk library on Linux."
+msgstr "Qual rede do FSR 4.1.2 é usada. O modo automático deixa a escolha para a biblioteca; forçar uma rede só funciona com a biblioteca fsr4up-vk no Linux."
+
 msgid "How far away characters are drawn (the game's NPC View Range)."
 msgstr "A que distância os personagens são desenhados (o NPC View Range do jogo)."
 
@@ -4740,8 +4758,8 @@ msgstr "COPIAR LINK"
 msgid "Send feedback"
 msgstr "Enviar feedback"
 
-msgid "Tell us what went wrong or what you think. It becomes a public issue on GitHub, with your Meitou version, settings and load order."
-msgstr "Conte o que deu errado ou o que você acha. Isso vira uma issue pública no GitHub, com sua versão do Meitou, suas configurações e a ordem de carregamento."
+msgid "Bugs and other reports become public GitHub issues (with version, settings and load order); feature requests are posted to #suggestions on Discord."
+msgstr "Bugs e outros relatos viram issues públicas no GitHub (com versão, configurações e ordem de carregamento); pedidos de recursos são publicados em #suggestions no Discord."
 
 msgid "What happened"
 msgstr "O que aconteceu"
@@ -7978,6 +7996,9 @@ msgstr "Facção de {1}"
 msgid "Not every character could join {1}."
 msgstr "Nem todos os personagens puderam entrar em {1}."
 
+msgid "{1} has no room for all your characters. It must have fewer characters or squads before you can join."
+msgstr "{1} não tem espaço para todos os seus personagens. A facção precisa ter menos personagens ou esquadrões antes que você possa entrar."
+
 msgid "Characters another player of your faction has selected stay behind."
 msgstr "Personagens selecionados por outro jogador da sua facção ficam para trás."
 
@@ -9618,6 +9639,9 @@ msgstr "Só eu"
 msgid "Only your faction's leaders can make or end an alliance."
 msgstr "Apenas os líderes da sua facção podem formar ou encerrar uma aliança."
 
+msgid "Only your faction's leaders can run its shop counters."
+msgstr "Apenas os líderes da sua facção podem administrar os balcões de loja dela."
+
 msgid "Open the shop so visiting players can buy stocked goods and fill your buy orders."
 msgstr "Abra a loja para que visitantes possam comprar produtos em estoque e atender às suas ordens de compra."
 
@@ -10737,8 +10761,8 @@ msgstr "O Meitou precisa de uma placa de vídeo com Vulkan 1.3 e não encontrou 
 msgid "Research town buildings"
 msgstr "Edifícios de cidade pesquisáveis"
 
-msgid "Buildings and furniture of the game's own that no research unlocks, such as the swamp and Lagoon houses, the Hive Commune Hut, old storage and shop counters, cages, torches and tier V walls, unlock with the research for the player's buildings of their size or use, at prices in line with the game's own. One a mod already unlocks is left to that mod. Off, they are not offered, as in the game; ones already built stay."
-msgstr "Construções e móveis do próprio jogo que nenhuma pesquisa desbloqueia, como as casas do pântano e da lagoa, a cabana comunal da colmeia, os armazenamentos e balcões antigos, as jaulas, as tochas e os muros de nível V, são desbloqueados com a pesquisa das construções do jogador do mesmo tamanho ou uso, a preços em linha com os do jogo. Uma que um mod já desbloqueia fica com esse mod. Desligado, não são oferecidos, como no jogo; os já construídos permanecem."
+msgid "Buildings and furniture of the game's own that no research unlocks, such as the swamp and Lagoon houses, storage, cages, torches and tier V walls, unlock with the research for the player's buildings of their size or use, at prices in line with the game's own. One a mod already unlocks is left to that mod. Off, they are not offered, as in the game; ones already built stay."
+msgstr "Construções e móveis do próprio jogo que nenhuma pesquisa desbloqueia, como as casas do pântano e da lagoa, os armazenamentos, as jaulas, as tochas e os muros de nível V, são desbloqueados com a pesquisa das construções do jogador do mesmo tamanho ou uso, a preços em linha com os do jogo. Uma que um mod já desbloqueia fica com esse mod. Desligado, não são oferecidos, como no jogo; os já construídos permanecem."
 
 msgid "Swamp High Walkway Long"
 msgstr "Passarela alta longa do pântano"
@@ -10772,6 +10796,12 @@ msgstr "Rainhas da Colmeia podem comer"
 
 msgid "Robot races with a hunger rate, such as the Hive Queen, eat food and fetch it from storage. When off, robot races never eat, so a captured or recruited Hive Queen starves."
 msgstr "Raças robóticas com taxa de fome, como a Rainha da Colmeia, comem alimentos e os buscam no armazenamento. Desligado, raças robóticas nunca comem, fazendo uma Rainha capturada ou recrutada morrer de fome."
+
+msgid "Eat from a food store with a full bag"
+msgstr "Comer da loja de comida com a mochila cheia"
+
+msgid "A hungry character whose bag has no room for the food a store would hand over eats a bite from the store. In the game the take needs room, so a bag filled with anything (ore, bars, crops) leaves the character idle and hungry."
+msgstr "Um personagem faminto cuja mochila não tem espaço para a comida que o armazenamento entregaria come um bocado do armazenamento. No jogo a retirada precisa de espaço, então uma mochila cheia de qualquer coisa (minério, barras, colheitas) deixa o personagem parado e faminto."
 
 msgid "{1}% (max {2}%)"
 msgstr "{1}% (máx. {2}%)"
@@ -11624,8 +11654,8 @@ msgstr "Número máximo de combatentes que podem atacar um chefe corpo a corpo a
 msgid "Boss respawn"
 msgstr "Reaparecimento de chefes"
 
-msgid "A unique character dead or imprisoned for this many game hours is made again (0: never)."
-msgstr "Um personagem único morto ou preso há este número de horas de jogo é criado de novo (0: nunca)."
+msgid "A unique character dead, imprisoned or unconscious for this many game hours is made again (0: never)."
+msgstr "Um personagem único morto, preso ou inconsciente há este número de horas de jogo é criado de novo (0: nunca)."
 
 msgid "Boss pursuit radius"
 msgstr "Raio de perseguição dos chefes"
@@ -12023,6 +12053,12 @@ msgstr "Escolha quais personagens trazer para esta facção."
 msgid "Withdraw your pending invitation."
 msgstr "Retirar seu convite pendente."
 
+msgid "NPC gear respawn"
+msgstr "Reposição de equipamento dos NPCs"
+
+msgid "An NPC whose worn gear a player took gets clothes, armour and weapons again after this many game hours (0: never)."
+msgstr "Um NPC de quem um jogador tirou o equipamento vestido volta a ter roupas, armadura e armas após tantas horas de jogo (0: nunca)."
+
 msgid "Bar recruit respawn"
 msgstr "Reposição de recrutas de bar"
 
@@ -12202,3 +12238,320 @@ msgstr "Névoa volumétrica (opcional)"
 
 msgid "Atmospheric haze strength, distance and optional volumetric scattering."
 msgstr "Intensidade e distância da névoa atmosférica e espalhamento volumétrico opcional."
+
+msgid "Leave new mods disabled"
+msgstr "Deixar mods novos desativados"
+
+msgid "Newly subscribed or added mods start unticked, so they only load once you tick them"
+msgstr "Mods recém-assinados ou adicionados começam desativados e só carregam quando você os marca"
+
+msgid "New mods left disabled (tick to load them): {1}."
+msgstr "Mods novos deixados desativados (marque-os para carregar): {1}."
+
+msgid "Shapes"
+msgstr "Formas"
+
+msgid "Level editor"
+msgstr "Editor de níveis"
+
+msgid "The level editor is now in {1} -> Tools -> Level editor.\n\nFor player-built buildings, try using the Meitou UI first for the 3D move/rotate gizmo in Buildings mode, or click any building with the editor bar open for the Transform window.\n\nPress Enter to close."
+msgstr "O editor de níveis agora fica em {1} -> Ferramentas -> Editor de níveis.\n\nPara construções feitas pelo jogador, experimente primeiro a interface Meitou para usar o gizmo 3D de mover/girar no modo Construções, ou clique em qualquer construção com a barra do editor aberta para abrir a janela Transform.\n\nPressione Enter para fechar."
+
+
+msgid "Can't build too close to a road."
+msgstr "Não é possível construir perto demais de uma estrada."
+
+msgid "No road building"
+msgstr "Sem construção em estradas"
+
+msgid "Blocks placing exterior buildings within 25 m of a road."
+msgstr "Impede colocar construções externas a menos de 25 m de uma estrada."
+
+msgid "Road building"
+msgstr "Construção em estradas"
+
+msgid "Roads"
+msgstr "Estradas"
+
+msgid "Toggle map layers and pin categories (own, coalition, allies, other players, custom pins, pings, roads)."
+msgstr "Alternar camadas do mapa e categorias de marcadores (próprios, coalizão, aliados, outros jogadores, marcadores personalizados, pings, estradas)."
+
+msgid "Show world roads"
+msgstr "Mostrar estradas no mundo"
+
+msgid "Draws the world's roads over the terrain in normal view (with no-build boundaries when the server restricts road building)."
+msgstr "Desenha as estradas do mundo sobre o terreno na visão normal (com limites de proibição quando o servidor restringe construção em estradas)."
+
+msgid "World roads"
+msgstr "Estradas no mundo"
+
+msgid "Two-row portraits"
+msgstr "Retratos em duas linhas"
+
+msgid "Keep normal portrait sizes across two rows for larger squads when enough space fits."
+msgstr "Manter o tamanho normal dos retratos em duas linhas para esquadrões maiores quando houver espaço suficiente."
+
+
+msgid "Offline ({1})"
+msgstr "Offline ({1})"
+
+msgid "Remove offline players from this squad's control list."
+msgstr "Remover jogadores offline da lista de controle deste esquadrão."
+
+msgid "Power output is reduced by light wind."
+msgstr "A potência gerada está reduzida pelo vento fraco."
+
+msgid "Power output is reduced by damage and light wind."
+msgstr "A potência gerada está reduzida pelos danos e pelo vento fraco."
+
+msgid "Build Rotate Left"
+msgstr "Construir: girar à esquerda"
+
+msgid "Build Rotate Right"
+msgstr "Construir: girar à direita"
+
+msgid "Build Move Up"
+msgstr "Construir: mover para cima"
+
+msgid "Build Move Down"
+msgstr "Construir: mover para baixo"
+
+msgid "Build Tilt Increase"
+msgstr "Construir: aumentar inclinação"
+
+msgid "Build Tilt Decrease"
+msgstr "Construir: diminuir inclinação"
+
+msgid "Build Undo"
+msgstr "Construir: desfazer"
+
+msgid "Build Apply"
+msgstr "Construir: confirmar"
+
+msgid "Toggle Photo Mode"
+msgstr "Alternar modo foto"
+
+msgid "Rotate Item"
+msgstr "Girar item"
+
+msgid "Edit Hud"
+msgstr "Editar HUD"
+
+msgid "Open or close the HUD layout editor."
+msgstr "Abre ou fecha o editor de layout do HUD."
+
+msgid "Open Chat"
+msgstr "Abrir chat"
+
+msgid "Toggle Players"
+msgstr "Alternar janela de jogadores"
+
+msgid "Attack Move"
+msgstr "Ataque em movimento"
+
+msgid "There are other characters whose appearance haven't been changed. Are you sure you want to continue?"
+msgstr "Há outros personagens cuja aparência ainda não foi alterada. Tem certeza de que deseja continuar?"
+
+msgid "Invalid placing floor number."
+msgstr "Número de andar inválido para posicionamento."
+
+msgid "That building is not available yet."
+msgstr "Essa construção ainda não está disponível."
+
+msgid "Secondary"
+msgstr "Secundária"
+
+msgid "Search research..."
+msgstr "Buscar pesquisa..."
+
+msgid "No matching research"
+msgstr "Nenhuma pesquisa correspondente"
+
+msgid "Category:"
+msgstr "Categoria:"
+
+msgid "MEITOU_DIAG_FAULT is enabled"
+msgstr "MEITOU_DIAG_FAULT está ativado"
+
+msgid "MEITOU_DIAG_FAULT is set to 1.\n\nThis option is meant for debugging only and will cause a huge performance decrease in play. Remove MEITOU_DIAG_FAULT from your environment before normal play."
+msgstr "MEITOU_DIAG_FAULT está definido como 1.\n\nEsta opção é destinada apenas para depuração e causará uma grande queda de desempenho durante o jogo. Remova MEITOU_DIAG_FAULT do seu ambiente antes de jogar normalmente."
+
+msgid "Being carried"
+msgstr "Sendo carregado"
+
+msgid "{1} is carried by {2} ({3})"
+msgstr "{1} está sendo carregado por {2} ({3})"
+
+msgid "Show or hide the road network on the map."
+msgstr "Exibe ou oculta a rede de estradas no mapa."
+
+msgid "Leave server"
+msgstr "Sair do servidor"
+
+msgid "Next rule in {1}s..."
+msgstr "Próxima regra em {1}s..."
+
+msgid "Read all rules to continue ({1}s)..."
+msgstr "Leia todas as regras para continuar ({1}s)..."
+
+msgid "Check every rule and type \"{1}\" to accept."
+msgstr "Marque cada regra e digite \"{1}\" para aceitar."
+
+msgid "{1} / {2} rules checked"
+msgstr "{1} / {2} regras marcadas"
+
+msgid "{1} / {2} rules shown"
+msgstr "{1} / {2} regras exibidas"
+
+msgid "Type /rules in chat to view these rules again."
+msgstr "Digite /rules no chat para ver estas regras novamente."
+
+msgid "/rules shows the server's rules."
+msgstr "/rules mostra as regras do servidor."
+
+msgid "This server has no rules."
+msgstr "Este servidor não tem regras."
+
+msgid "Please read and check each rule as it appears."
+msgstr "Leia e marque cada regra conforme ela aparecer."
+
+msgid "Uncheck"
+msgstr "Desmarcar"
+
+msgid "Ally building"
+msgstr "Construção aliada"
+
+msgid "Controls whether allies may build inside this outpost (placed structures belong to the outpost owner): Off, Ally, or Coalition."
+msgstr "Controla se aliados podem construir dentro deste posto avançado (as estruturas colocadas pertencem ao dono do posto): Desativado, Aliado ou Coalizão."
+
+msgid "Your characters are frozen and safe until you accept."
+msgstr "Seus personagens permanecem congelados e seguros até você aceitar."
+
+msgid "Your characters are in combat, near enemies or held captive and will stay in the world if you leave now. Return to the main menu or quit anyway?"
+msgstr "Seus personagens estão em combate, perto de inimigos ou presos e continuarão no mundo se você sair agora. Voltar ao menu principal ou sair mesmo assim?"
+
+msgid "Your characters are in combat, near enemies or held captive and will stay in the world if you leave now. Leave anyway?"
+msgstr "Seus personagens estão em combate, perto de inimigos ou presos e continuarão no mundo se você sair agora. Sair mesmo assim?"
+
+msgid "Your characters are in combat, near enemies or held captive and will stay in the world if you exit now. Exit anyway?"
+msgstr "Seus personagens estão em combate, perto de inimigos ou presos e continuarão no mundo se você sair agora. Sair mesmo assim?"
+
+msgid "Leave the game in play to join {1}? Your characters are in combat, near enemies or held captive and will stay in the world if you leave now."
+msgstr "Sair da partida atual para entrar em {1}? Seus personagens estão em combate, perto de inimigos ou presos e continuarão no mundo se você sair agora."
+
+msgid "Leave the game in play to join {1}?"
+msgstr "Sair da partida atual para entrar em {1}?"
+
+msgid "Land"
+msgstr "Pousar"
+
+msgid "Ho ho ho!"
+msgstr "Ho ho ho!"
+
+msgid "{1} km/h"
+msgstr "{1} km/h"
+
+msgid "{1} m"
+msgstr "{1} m"
+
+msgid "Extras"
+msgstr "Extras"
+
+msgid "Disable Christmas"
+msgstr "Desativar Natal"
+
+msgid "Hide Christmas effects from December 23 through December 31."
+msgstr "Oculte os efeitos de Natal de 23 a 31 de dezembro."
+
+msgid "Christmas"
+msgstr "Natal"
+
+msgid "Spawn sleigh"
+msgstr "Chamar trenó"
+
+msgid "Despawn sleigh"
+msgstr "Remover trenó"
+
+msgid "Select a conscious player character first."
+msgstr "Selecione um personagem do jogador consciente."
+
+msgid "Belly"
+msgstr "Barriga"
+
+msgid "Hat"
+msgstr "Gorro"
+
+msgid "Beard"
+msgstr "Barba"
+
+msgid "EXTRAS"
+msgstr "EXTRAS"
+
+msgid "Santa gi"
+msgstr "Quimono de Natal"
+
+msgid "Santa trousers"
+msgstr "Calças de Natal"
+
+msgid "Snow everywhere"
+msgstr "Neve em todo o mapa"
+
+msgid "Overcast skies"
+msgstr "Céu nublado"
+
+msgid "Christmas tree"
+msgstr "Árvore de Natal"
+
+msgid "Snowman"
+msgstr "Boneco de neve"
+
+msgid "Christmas lights"
+msgstr "Luzes de Natal"
+
+msgid "Ashlands Christmas menu"
+msgstr "Menu de Natal nas Terras Cinzentas"
+
+msgid "Menu and HUD lights"
+msgstr "Luzes do menu e do HUD"
+
+msgid "Wrap dropped items"
+msgstr "Embrulhar itens no chão"
+
+msgid "Santa hats"
+msgstr "Gorros de Papai Noel"
+
+msgid "White beards"
+msgstr "Barbas brancas"
+
+msgid "Santa's sleigh"
+msgstr "Trenó do Papai Noel"
+
+msgid "Sleigh trails"
+msgstr "Rastros do trenó"
+
+msgid "Sleigh bells"
+msgstr "Sinos do trenó"
+
+msgid "Garru team"
+msgstr "Parelha de garrus"
+
+msgid "Embark"
+msgstr "Embarcar"
+
+msgid "Disembark"
+msgstr "Desembarcar"
+
+msgid "Load passenger"
+msgstr "Embarcar passageiro"
+
+msgid "Unload passenger"
+msgstr "Desembarcar passageiro"
+
+msgid "You can turn off Christmas effects in Settings > Extras."
+msgstr "Você pode desativar os efeitos de Natal em Configurações > Extras."
+
+msgid "Enable snow + overcast"
+msgstr "Ativar neve e céu nublado"
+
+msgid "Disable all"
+msgstr "Desativar tudo"

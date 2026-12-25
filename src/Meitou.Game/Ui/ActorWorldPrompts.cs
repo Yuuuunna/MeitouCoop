@@ -240,7 +240,7 @@ sealed class ActorWorldPrompts(PlayerInterface player)
         /// <summary>
         /// Level machine or interior workbench hit.
         /// </summary>
-        public (Simulation.Navigation.PlacedBuilding Building, WorldBuildingInfo Info, Vector2[] Hull, float Y, float T)? TownMachine { get; init; }
+        public TownMachineUse.Hit? TownMachine { get; init; }
 
         /// <summary>
         /// Player-built site snapshot.
@@ -274,7 +274,7 @@ sealed class ActorWorldPrompts(PlayerInterface player)
 
         var containerHit = player.Furniture.PickContainerAt(pixel);
         var townMachine = player.TownMachines.PickAt(pixel);
-        if (containerHit is { } cb && townMachine is { } tmBox && TownMachineUse.SiteOf(tmBox.Building) == cb.Container.Id)
+        if (containerHit is { } cb && townMachine is { } tmBox && tmBox.Site == cb.Container.Id)
         {
             if (AcceptPoint(ray, actorRoot, Math.Min(cb.T, tmBox.T), minT, maxDistance) is { } tmBoxHit)
                 Offer(new PickedTarget(ModInteractionKind.Machine, tmBoxHit.T, tmBoxHit.Distance, tmBoxHit.Point) { TownMachine = tmBox });
@@ -797,18 +797,18 @@ sealed class ActorWorldPrompts(PlayerInterface player)
         SyncPointed(CharacterId.None);
         if (pick.Site is { } site) return BuildSitePrompt(site, pick);
 
-        var hit = pick.TownMachine!.Value;
-        string machineSite = TownMachineUse.SiteOf(hit.Building);
-        var rawVerbs = hit.Info.CorpseDisposal
-            ? new List<(string Caption, Action Give)> { ("Corpse Disposal", () => player.Production.DisposeCorpse(player.SelectedIds(), hit.Building.Placement.Key)) }
-            : player.TownMachines.Verbs(machineSite, hit);
+        var hit = pick.TownMachine!;
+        string machineSite = hit.Site;
+        var rawVerbs = hit.CorpseDisposal
+            ? new List<(string Caption, Action Give)> { ("Corpse Disposal", () => player.Production.DisposeCorpse(player.SelectedIds(), hit.Key)) }
+            : player.TownMachines.Verbs(hit);
         var verbs = WrapVerbs(rawVerbs, isOwn: true, isCharacterLootCrime: false);
-        _lastPointerName = hit.Info.CorpseDisposal ? "use"
+        _lastPointerName = hit.CorpseDisposal ? "use"
             : player.Production.Machine(machineSite)?.Function is Data.Gameplay.Construction.MachineData.MineFunction
                 or Data.Gameplay.Construction.MachineData.NaturalMineFunction ? "mine" : "use";
-        int primary = hit.Info.CorpseDisposal ? FindAvailableVerb(verbs, "Corpse Disposal")
-            : player.TownMachines.Automatic(machineSite) ? FindAvailableVerb(verbs, "Loot") : FindAvailableVerb(verbs, "Use", "Loot");
-        return new(ModInteractionKind.Machine, hit.Info.Name, pick.HitPoint, pick.Distance, primary, verbs);
+        int primary = hit.CorpseDisposal ? FindAvailableVerb(verbs, "Corpse Disposal")
+            : hit.Automatic ? FindAvailableVerb(verbs, "Loot") : FindAvailableVerb(verbs, "Use", "Loot");
+        return new(ModInteractionKind.Machine, hit.Shown.Name, pick.HitPoint, pick.Distance, primary, verbs);
     }
 
     /// <summary>

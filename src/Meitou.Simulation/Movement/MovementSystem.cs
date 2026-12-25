@@ -94,6 +94,22 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     readonly Dictionary<int, (bool Drag, bool Formations)> _factionFormations = [];
 
     /// <summary>
+    /// Squads per parallel block in <see cref="RefreshFormations"/>.
+    /// </summary>
+    const int FormationBlockSize = 32;
+
+    /// <summary>
+    /// Cached delegate for parallel <see cref="RefreshFormationBlock"/> execution.
+    /// </summary>
+    Action<int>? _formationJob;
+
+    /// <summary>
+    /// Active state read by <see cref="RefreshFormationBlock"/> during <see cref="RefreshFormations"/>.
+    /// </summary>
+    (World World, Squad[] Squads, Dictionary<int, List<CharacterId>>? Owned,
+        Dictionary<int, (bool Drag, bool Formations)>? FactionOptions) _formationPass;
+
+    /// <summary>
     /// Takes and removes the incoming client route for <paramref name="id"/>, if one arrived with an order this tick.
     /// </summary>
     internal byte[]? TakeIncomingRoute(CharacterId id) => _incomingOrderRoutes.Remove(id, out var route) ? route : null;
@@ -121,8 +137,47 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
 
         var owned = OwnedSlaves(world);
         var factionOptions = GatherFormationOptions(world);
-        foreach (var squad in world.Squads.All)
+        RefreshFormations(world, owned, factionOptions);
+    }
+
+    /// <summary>
+    /// Rebuilds changed squad formations across all squads, in parallel blocks when large. Each squad writes only its own formation fields.
+    /// </summary>
+    void RefreshFormations(World world, Dictionary<int, List<CharacterId>>? owned,
+        Dictionary<int, (bool Drag, bool Formations)>? factionOptions)
+    {
+        var squads = world.Squads.Values;
+        if (squads.Length < FormationBlockSize * 2 || world.Settings.Threads <= 1)
+        {
+            for (int i = 0; i < squads.Length; i++)
+                RefreshFormation(world, squads[i], owned?.GetValueOrDefault(squads[i].Id), factionOptions);
+            return;
+        }
+
+        _formationPass = (world, squads, owned, factionOptions);
+        try
+        {
+            world.ParallelFor((squads.Length + FormationBlockSize - 1) / FormationBlockSize, parallelFrom: 2,
+                _formationJob ??= RefreshFormationBlock);
+        }
+        finally
+        {
+            _formationPass = default;
+        }
+    }
+
+    /// <summary>
+    /// Runs <see cref="RefreshFormation"/> for one disjoint block of squads in <see cref="_formationPass"/>.
+    /// </summary>
+    void RefreshFormationBlock(int job)
+    {
+        var (world, squads, owned, factionOptions) = _formationPass;
+        int end = Math.Min((job + 1) * FormationBlockSize, squads.Length);
+        for (int i = job * FormationBlockSize; i < end; i++)
+        {
+            var squad = squads[i];
             RefreshFormation(world, squad, owned?.GetValueOrDefault(squad.Id), factionOptions);
+        }
     }
 
     /// <summary>
@@ -277,14 +332,14 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         if (request.Task != CharacterTask.Follow || request.Target.IsNone)
         {
             // A standing task, or following the squad's leader (an engine start): the character stops and takes it up.
-            table.Next[slot].Task = (byte)request.Task;
+            table.SetTask(slot, request.Task);
             return;
         }
 
         cold.FollowOrder = request.Target;
         cold.FollowPathTime = 0;
         cold.FollowHeading = Vector2.Zero;
-        table.Next[slot].Task = (byte)CharacterTask.Follow;
+        table.SetTask(slot, CharacterTask.Follow);
         table.Next[slot].TaskTime = 0;
         if (request.Source == TaskSource.Order) BreakCircle(world, table.IdOf(slot));
     }
@@ -358,7 +413,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     public static void GoTo(CharacterTable table, int slot, Vector2 target, byte mode)
     {
         Aim(table, slot, target, mode);
-        table.Next[slot].Task = (byte)CharacterTask.GoTo;
+        table.SetTask(slot, CharacterTask.GoTo);
     }
 
     /// <summary>
@@ -404,7 +459,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     public static Vector2 GoToAt(CharacterTable table, int slot, Vector3 at, byte mode)
     {
         var flat = AimAt(table, slot, at, mode);
-        table.Next[slot].Task = (byte)CharacterTask.GoTo;
+        table.SetTask(slot, CharacterTask.GoTo);
         return flat;
     }
 
@@ -479,7 +534,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     {
         ref var n = ref table.Next[slot];
         n.Flags = (ushort)(n.Flags & ~(ushort)MoveFlags.AnyPath);
-        n.Task = (byte)CharacterTask.Idle;
+        table.SetTask(slot, CharacterTask.Idle);
         n.PathCursor = 0;
         var cold = table.Cold(slot)!;
         cold.PathRequest = 0;
@@ -611,12 +666,20 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         foreach (var id in who)
         {
             if (!table.TryResolveNext(id, out int found)) continue;
+            if (world.Christmas.Aboard(id))
+            {
+                if (world.Christmas.Rider == id) world.Sleigh.Direct(id, order.Seat, TargetOf(order, id), order.Queued);
+                continue;
+            }
+
             if (WaitsInCage(world, found, TargetOf(order, id), order.Queued, order, FacingOf(order, id)) is not null) continue;
 
             slots.Add(found);
             own.Add(order.Points is { } given && given.TryGetValue(id, out var mine) ? mine : null);
             facings.Add(FacingOf(order, id));
         }
+
+        if (slots.Count == 0) return;
 
         var points = MovePoints(world, slots, order.Target, own);
         if (!order.Queued) PrepareFloors(world, points);
@@ -625,11 +688,15 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
             Player.OrderGiver.AssignSpeedGroup(world, seat, slots);
 
         var routes = world.Settings.Server is not null && order.Seat > 0 ? order.Routes : null;
+        var squad = order.Points is not { Count: > 0 } && world.Players.SeatOf(order) is { } owner
+            ? SquadRoute.For(world, slots, owner)
+            : null;
+
         for (int k = 0; k < slots.Count; k++)
         {
             int slot = slots[k];
             var route = routes?.GetValueOrDefault(new CharacterId(slot, table.Next[slot].Generation));
-            GiveMoveTo(world, slot, points[k], order.Queued, facings[k], route, order);
+            GiveMoveTo(world, slot, points[k], order.Queued, facings[k], route, order, squad);
         }
     }
 
@@ -694,10 +761,14 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     /// The move to <paramref name="point"/> (shift + right click: after the order in hand), turning to <paramref name="facing"/> there when given;
     /// the character follows no one from then.
     /// </summary>
-    OrderCheck GiveMoveTo(World world, int slot, Vector3 point, bool queued, float? facing = null, byte[]? route = null, SimCommand? source = null)
+    OrderCheck GiveMoveTo(World world, int slot, Vector3 point, bool queued, float? facing = null, byte[]? route = null,
+        SimCommand? source = null, SquadRoute? squad = null)
     {
         world.Characters.Cold(slot)!.FollowOrder = CharacterId.None;
-        return PlayerOrders.Give(world, slot, MoveEntry(world, point, source, facing, route), queued);
+        var entry = MoveEntry(world, point, source, facing, route);
+        entry.SquadRoute = squad;
+
+        return PlayerOrders.Give(world, slot, entry, queued);
     }
 
     /// <summary>
@@ -770,7 +841,16 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         if (key == squad.FormationKey) return;
 
         squad.FormationKey = key;
+        RebuildFormation(world, squad, owned, head, type, follow);
+    }
 
+    /// <summary>
+    /// Builds the slots and the random draw delegate only when the squad's formation key changes.
+    /// </summary>
+    static void RebuildFormation(World world, Squad squad, List<CharacterId>? owned, CharacterId head, int type,
+        (FormationShape Shape, bool Ahead, float Gap)? follow)
+    {
+        var table = world.Characters;
         if (head.IsNone || !table.IsAlive(head))
         {
             squad.FormationSlots = [];
@@ -797,7 +877,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
 
         if (owned is not null) foreach (var o in owned) slaves.Add(Of(o) with { Role = (int)SquadRole.Slave });
 
-        ulong draws = 0, seed = Rng.Hash(world.Seed, (ulong)squad.Id, RngPurpose.Formation, key);
+        ulong draws = 0, seed = Rng.Hash(world.Seed, (ulong)squad.Id, RngPurpose.Formation, squad.FormationKey);
         squad.FormationSlots = Formation.Layout((SquadFormation)type, Of(head), others, slaves,
             () => Rng.Float(Rng.Hash(seed, 0, RngPurpose.Formation, draws++)));
         LayShapeSlots(table, squad, head, follow);
@@ -1057,6 +1137,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         var table = world.Characters;
         var next = table.Next;
         _groupSpeeds.Gather(world);
+        MeasureBodies(table);
         Paths.BeginTick(world.Settings.Server);
         _ = world.Fixtures.DoorPicks;   // the door spots and the doors by building, for the followers of a leader shut in (Think reads them)
         _ = world.Fixtures.DoorsByBuilding;
@@ -1100,9 +1181,20 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         var route = splice is null && roadWaypoints is null ? cold.MoveRoute : null;
         cold.MoveRoute = null;
 
+        SquadRoute? squad = null;
+        if (cold.OrderMove && cold.OrderQueue.Front is { SquadRoute: { } shared } order)
+        {
+            order.SquadRoute = null;
+            if (splice is null && roadWaypoints is null && shared.Register(next.Position, to, cold.EffectiveRoadPreference))
+            {
+                order.RunGroup = shared.RunGroup;
+                if (route is null) squad = shared;
+            }
+        }
+
         cold.PathRequest = Paths.Submit(new CharacterId(slot, next.Generation), PathOwner(world, slot, cold), next.Position, to,
             CombatSteering.Radius(cold), WaterCost.Of(cold), cold.EffectiveRoadPreference, route, roadWaypoints, roadStartIndex,
-            roadWaypoints is not null ? cold.RoadExitChecked : default);
+            roadWaypoints is not null ? cold.RoadExitChecked : default, squad);
 
         if (splice is null) cold.SplicePath = null;
         else cold.SpliceRequest = cold.LastSplice = cold.PathRequest;
@@ -1434,6 +1526,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         if (path.Exact > 1) cold.ProvisionalBlocked = 0;
 
         n.PathCursor = Join(walk, n.Position, path.Points[0], cold.Path);
+        cold.PathAskAhead = AskAheadFrom(cold.PathStart, cold.Path, cold.PathExact);
         n.Flags |= (ushort)MoveFlags.HasPath;
     }
 
@@ -2235,6 +2328,12 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     public const float StairCornerReach = 0.5f;
 
     /// <summary>
+    /// How near (units) a walker comes to a corner before it turns for the next waypoint while a wall stands in the way to that one
+    /// (<see cref="WallAhead"/>; engine choice).
+    /// </summary>
+    const float WallCornerReach = 0.1f;
+
+    /// <summary>
     /// How far a walker's height may be from its path's before the step looks for a layer at the path's height (<see cref="CorridorHeight"/>).
     /// </summary>
     const float CorridorSlack = 4;
@@ -2386,6 +2485,11 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         /// </summary>
         public bool Steering;
     }
+
+    /// <summary>
+    /// The largest footprint (<see cref="Footprint"/>) and the fastest ground speed of anyone alive last tick (<see cref="MeasureBodies"/>).
+    /// </summary>
+    float _largestFootprint, _fastest;
 
     /// <summary>
     /// The separation query's state (<see cref="AddSeparation"/>).
@@ -2593,8 +2697,6 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
             SteerToAim(p, n, cold, ref s);
         }
 
-        FaceAttack(world, i, ref n, s.Steering);
-
         // A steering fighter's velocity is the steering's.
         if (!s.Steering)
         {
@@ -2617,7 +2719,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     /// <summary>
     /// Applies direct velocity through the shared body contact and surface solver.
     /// </summary>
-    static void MoveDirect(World world, int i, float dt, in CharacterHot p, ref CharacterHot n, CharacterCold cold)
+    void MoveDirect(World world, int i, float dt, in CharacterHot p, ref CharacterHot n, CharacterCold cold)
     {
         ref readonly var input = ref cold.DirectMotion;
         if (input.LockFacing)
@@ -2921,14 +3023,27 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
                     // A multi-tick far/middle cadence step would otherwise overshoot past a turning waypoint into a wall or oscillate around it.
                     if (world.StepTicks(i) > 1 && s.Dt > 0 && s.Desired * s.Dt > dist) s.Desired = dist / s.Dt;
                 }
+
+                // One blocked there that must come right up to its corner brakes into it, or it steps past and back.
+                if (cold.BlockedRepaths > 0 && dist <= ArriveRadius && WallAhead(walk, p.Position, cold.Path[n.PathCursor + 1]))
+                    s.Desired = MathF.Min(s.Desired, StopSpeed(dist, PathAcceleration(cold), s.Dt));
             }
 
             if (!cold.InCombat)
                 s.Desired = MathF.Min(s.Desired, StairEntrySpeed(p, cold, n.PathCursor, dist, PathAcceleration(cold)));
         }
 
-        // On the provisional part of a long route: ask again (the zones ahead may have loaded), following this one until the answer comes.
-        if (n.PathCursor >= cold.PathExact) Reroute(world, ref n, cold);
+        // On the provisional part of a long route: ask again (the zones ahead may have loaded), following this one until the answer comes. Once
+        // well before it too, so a way on that leads elsewhere is taken from there and not back from the navmesh part's end.
+        if (n.PathCursor >= cold.PathExact)
+        {
+            Reroute(world, ref n, cold);
+        }
+        else if (n.PathCursor >= cold.PathAskAhead)
+        {
+            cold.PathAskAhead = int.MaxValue;
+            Reroute(world, ref n, cold);
+        }
     }
 
     /// <summary>
@@ -2942,10 +3057,26 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         var corner = cold.Path[n.PathCursor];
         var next = cold.Path[n.PathCursor + 1];
 
-        return near && (dist <= CornerReachOf(p, climbs, dt) || Cuts(walk, p.Position, next, climbs, pass))
+        bool touches = dist <= CornerReachOf(p, climbs, dt) && (dist <= WallCornerReach || !WallAhead(walk, p.Position, next));
+
+        return near && (touches || Cuts(walk, p.Position, next, climbs, pass))
             || CarriedPast(walk, p, to, dist, next, climbs, pass)
             || AtFeet(p.Position, next)
             || PastOnGround(walk, p.Position, LegStart(n, cold), corner, next, dist);
+    }
+
+    /// <summary>
+    /// Whether the first <see cref="ArriveRadius"/> of the straight way from <paramref name="at"/> to <paramref name="next"/>, the point past the
+    /// corner a walker heads for, crosses a wall (<see cref="CrossesWall"/>): it is still beside the way through, not at it. A corner passed there,
+    /// a step from a wall's end, left the walker sliding along the wrong side of the wall, and every path asked again began with the same corner.
+    /// </summary>
+    static bool WallAhead(IWalkability walk, Vector3 at, Vector3 next)
+    {
+        var way = new Vector2(next.X - at.X, next.Z - at.Z);
+        float length = way.Length();
+        if (length > ArriveRadius) way *= ArriveRadius / length;
+
+        return CrossesWall(walk, at, way);
     }
 
     /// <summary>
@@ -3069,7 +3200,8 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
 
         // Pursuit requests Free speed. Apply the group's cap after footwork without overriding a forced movement mode.
         bool groupedFight = n.Task == (byte)CharacterTask.Attack && cold.ModeOverride is null && GroupSpeeds.KeepsCombatPace(world, cold);
-        if ((mode == SpeedMode.Group || groupedFight) && cold.SpeedOverride <= 0 && n.Task != (byte)CharacterTask.Follow)
+        bool runningTogether = mode == SpeedMode.Free && cold.ModeOverride is null && GroupSpeeds.RunsTogether(cold);
+        if ((mode == SpeedMode.Group || groupedFight || runningTogether) && cold.SpeedOverride <= 0 && n.Task != (byte)CharacterTask.Follow)
             desired = MathF.Min(desired, _groupSpeeds.Of(world, i, cold, p.Position));
 
         // A campaign member near its formation's destination keeps to the campaign leader's pace (215, Ai.MissionFormation); a travel step to the
@@ -3109,17 +3241,6 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
             s.Desired = ModCapped(cold, MathF.Min(cold.FollowSpeed, n.MaxSpeed));
             s.FollowStepLimit = MathF.Sqrt(dist);
         }
-    }
-
-    /// <summary>
-    /// A fighter out of its footwork turns at once to the target of its swing, or to the swing its defence follows.
-    /// </summary>
-    void FaceAttack(World world, int i, ref CharacterHot n, bool steering)
-    {
-        if (!steering && n.Task == (byte)CharacterTask.Attack && Fights is not null && Fights.SwingAim(world, i, out var swingAim))
-            n.Yaw = StrictMathF.Atan2(swingAim.X, swingAim.Y);   // a swing turns at once to its target (FUN_140666400, FUN_14060a590)
-        else if (!steering && n.Task == (byte)CharacterTask.Attack && Fights is not null && Fights.DefenceAim(world, i, out var defenceAim))
-            n.Yaw = StrictMathF.Atan2(defenceAim.X, defenceAim.Y);   // a defence turns at once to the swing it follows (FUN_140609c70)
     }
 
     /// <summary>
@@ -3257,7 +3378,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     /// The step itself: the walker's drive plus the separation push and the body contact, its own step alone where the push leaves it nowhere to
     /// stand, then placed where it can stand (<see cref="Place"/>).
     /// </summary>
-    static void StepBody(World world, int i, in CharacterHot p, ref CharacterHot n, CharacterCold cold, ref StepState s)
+    void StepBody(World world, int i, in CharacterHot p, ref CharacterHot n, CharacterCold cold, ref StepState s)
     {
         var walk = world.Walkability;
         float dt = s.Dt;
@@ -3269,7 +3390,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         // Separation from the neighbours of the last tick, visited in the grid's fixed order.
         // Those within its radius + 40, as the original's avoidance list (FUN_14085a070): a smaller body finds a larger one round it and gives way.
         var push = new SeparationState { Table = world.Characters, Self = i, Own = Footprint(cold), Dt = dt };
-        if (!seated) world.Grid.QueryWithin(p.Position.X, p.Position.Z, push.Own + CombatSteering.FlockReach, ref push, AddSeparation);
+        if (!seated) world.Grid.QueryWithin(p.Position.X, p.Position.Z, SeparationReach(push.Own, dt), ref push, AddSeparation);
 
         // One closing on its spot is not held off by the separation of a fighter.
         bool fights = s.Steering || cold.InCombat;
@@ -3425,6 +3546,37 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Measures the largest body and the fastest mover of the last tick, which bound the separation query (<see cref="SeparationReach"/>). Serial.
+    /// </summary>
+    void MeasureBodies(CharacterTable table)
+    {
+        float largest = 0, fastest2 = 0;
+        var prev = table.Previous;
+
+        for (int i = 0; i < prev.Length; i++)
+        {
+            ref readonly var row = ref prev[i];
+            if (!row.Alive) continue;
+
+            largest = MathF.Max(largest, Footprint(table.Cold(i)));
+            fastest2 = MathF.Max(fastest2, row.Velocity.X * row.Velocity.X + row.Velocity.Z * row.Velocity.Z);
+        }
+
+        (_largestFootprint, _fastest) = (largest, MathF.Sqrt(fastest2));
+    }
+
+    /// <summary>
+    /// How far a body of radius <paramref name="own"/> stepping for <paramref name="dt"/> seconds looks for others: the original's avoidance list
+    /// (<see cref="CombatSteering.FlockReach"/>), but no farther than the largest body can touch it after the fastest one's step, since
+    /// <see cref="AddSeparation"/> turns everyone farther away. A crowd otherwise put a hundred bodies through it for the few in touch.
+    /// </summary>
+    float SeparationReach(float own, float dt)
+    {
+        const float rounding = 0.1f;
+        return own + MathF.Min(CombatSteering.FlockReach, _largestFootprint + _fastest * dt + rounding);
     }
 
     /// <summary>

@@ -652,21 +652,16 @@ public sealed class RagdollSystem : ITickSystem, IStateHashed, IRagdollState, IR
     /// <c>Character::isRagdoll</c> (<c>FUN_1407d1440</c>): carried or whole-body ragdolled, the WHOLE or CARRY_MODE parts of <see cref="Wanted"/>;
     /// the simulation's rule, whether or not the host has the rig to show it (the original needs a visual or death to ragdoll).
     /// </summary>
-    internal static bool IsRagdoll(CharacterCold cold) => (Wanted(cold) & (RagdollPart.Whole | RagdollPart.CarryMode)) != 0;
+    internal static bool IsRagdoll(CharacterCold cold) => (WantedBody(cold) & (RagdollPart.Whole | RagdollPart.CarryMode)) != 0;
 
     /// <summary>
     /// The parts that should be a ragdoll now (docs/game/ragdolls.md "Triggers").
     /// </summary>
     static RagdollPart Wanted(CharacterCold cold)
     {
-        // A replica's shadow of a character: what the server says it wants.
-        if (cold.Remote is { } remote) return remote.Parts;
-
-        // In a bed or a cage: no ragdoll ("on" requests are refused in furniture, and using it releases all).
-        if (cold.InSomething != Locks.HeldState.None) return RagdollPart.None;
-        bool carried = !cold.CarriedBy.IsNone;
-        if (cold.Medical is { Incapacitated: true }) return carried ? RagdollPart.CarryMode : RagdollPart.Whole;
-        if (carried) return RagdollPart.CarryMode;
+        var body = WantedBody(cold);
+        if (body != RagdollPart.None || cold.Remote is not null || cold.ModHold is { Seated: true }) return body;
+        if (cold.InSomething != Locks.HeldState.None) return body;
 
         // A human's collapsed limbs, not a robotic one (animals have none).
         if (cold.Fighter is { IsAnimal: true } || cold.Medical is not { } medical || cold.Race is not { } race) return RagdollPart.None;
@@ -683,6 +678,87 @@ public sealed class RagdollSystem : ITickSystem, IStateHashed, IRagdollState, IR
     }
 
     /// <summary>
+    /// <see cref="Wanted"/> without the collapsed limbs of a character that stands: the whole body or the carried one, or what the server says of a
+    /// replica's shadow. Reads no body part, so the senses can ask it of everyone they look at.
+    /// </summary>
+    static RagdollPart WantedBody(CharacterCold cold)
+    {
+        // A replica's shadow of a character: what the server says it wants.
+        if (cold.Remote is { } remote) return remote.Parts;
+
+        // In a bed or a cage: no ragdoll ("on" requests are refused in furniture, and using it releases all).
+        if (cold.InSomething != Locks.HeldState.None || cold.ModHold is { Seated: true }) return RagdollPart.None;
+
+        bool carried = !cold.CarriedBy.IsNone;
+        if (cold.Medical is { Incapacitated: true }) return carried ? RagdollPart.CarryMode : RagdollPart.Whole;
+
+        return carried ? RagdollPart.CarryMode : RagdollPart.None;
+    }
+
+    /// <summary>
+    /// Tick for which <see cref="CollectSlowWorldChunk"/> already prepared <see cref="_prepared"/> (-1: none).
+    /// </summary>
+    long _ragCollectedTick = -1;
+
+    /// <summary>
+    /// Character lifecycle at collection. An earlier slow-world system can remove a character or reuse its slot without changing the high-water mark.
+    /// </summary>
+    long _ragCollectedLifecycle;
+
+    /// <summary>
+    /// Prepares ragdoll collection for the unified parallel slow-world pass: cleans up gone ragdolls and sizes <see cref="_prepared"/>.
+    /// </summary>
+    internal bool BeginSlowWorldCollect(World world, int highWater)
+    {
+        _animations ??= world.Systems.OfType<IAnimationSource>().FirstOrDefault();
+        if (world.Settings.Server is { RootProxy: true }) _proxies ??= new RootProxies(ProxyStartOf);
+        if (_proxies is not null && _ragdolls.Count == 0 && highWater < InlineProxySlots) return false;
+
+        var table = world.Characters;
+        foreach (var id in _order)
+            if (!table.TryResolveNext(id, out _)) Destroy(_ragdolls[id]);
+        _order.RemoveAll(id => !_ragdolls.ContainsKey(id));
+
+        if (_prepared.Length < highWater) _prepared = new Prepared[highWater];
+        _ragCollectedLifecycle = table.LifecycleVersion;
+        _ragCollectedTick = world.Tick;
+        return true;
+    }
+
+    /// <summary>
+    /// Runs ragdoll preparation for slots in <c>[from, to)</c> during the unified parallel slow-world collect pass.
+    /// </summary>
+    internal void CollectSlowWorldChunk(World world, int from, int to)
+    {
+        var table = world.Characters;
+        bool hasRagdolls = _ragdolls.Count > 0;
+        bool hasProxies = _proxies is { Count: > 0 };
+        var nextTask = table.NextTaskColumn;
+        var posture = table.ColumnOf(ColdColumn.Posture);
+        var carried = table.ColumnOf(ColdColumn.Carried);
+        var ragdollInput = table.ColumnOf(ColdColumn.RagdollInput);
+        for (int i = from; i < to; i++)
+        {
+            if (nextTask[i] == HotColumns.DeadTask)
+            {
+                _prepared[i] = default;
+                continue;
+            }
+
+            if ((posture[i] & (byte)(PostureBits.Incapacitated | PostureBits.LimbDown)) == 0
+                && carried[i] == 0 && ragdollInput[i] == 0
+                && (!hasRagdolls || !_ragdolls.ContainsKey(table.IdOf(i)))
+                && (!hasProxies || !_proxies!.IsWhole(table.IdOf(i))))
+            {
+                _prepared[i] = default;
+                continue;
+            }
+
+            _prepared[i] = Prepare(world, i);
+        }
+    }
+
+    /// <summary>
     /// The tick's ragdolls: the gone ones destroyed, then the masks, builds and pins, the physics step, and the poses back and published.
     /// </summary>
     public void SlowWorld(World world)
@@ -694,21 +770,24 @@ public sealed class RagdollSystem : ITickSystem, IStateHashed, IRagdollState, IR
         float dt = world.TickSeconds, stepDt = RagdollPhysics.StepOf(dt, world.PhysicsSpeed);   // the timers run in game time, the physics in real time
         long tick = world.Tick;
 
-        // Ragdolls of characters that are gone.
+        // Ragdolls of characters that are gone (also re-checked in case an earlier slow-world system removed one).
         foreach (var id in _order)
             if (!table.TryResolveNext(id, out _)) Destroy(_ragdolls[id]);
         _order.RemoveAll(id => !_ragdolls.ContainsKey(id));
 
-        // 1. Masks, building and pinning: each slot's own look in parallel, then the builds, budgets and physics bodies serially in slot order.
+        // 1. Masks, building and pinning: each slot's own look in parallel (reusing the unified collect pass when it already ran), then the builds,
+        // budgets and physics bodies serially in slot order.
         int highWater = table.HighWater;
-        if (_proxies is not null && _ragdolls.Count == 0 && highWater < InlineProxySlots)
+        bool preCollected = _ragCollectedTick == tick && _ragCollectedLifecycle == table.LifecycleVersion;
+        _ragCollectedTick = -1;
+        if (!preCollected && _proxies is not null && _ragdolls.Count == 0 && highWater < InlineProxySlots)
         {
             SetUpProxiesOnly(world, highWater, env, dt);
             world.Profile.Part("rag setup");
         }
         else
         {
-            PrepareAll(world, highWater);
+            if (!preCollected) PrepareAll(world, highWater);
             world.Profile.Part("rag look");   // F12: the masks, the carried bodies' hangs and the pins' animated poses, in parallel
 
             int tilesLeft = TileBudget, startsLeft = StartBudget;
@@ -720,7 +799,7 @@ public sealed class RagdollSystem : ITickSystem, IStateHashed, IRagdollState, IR
         // 2. The step.
         Step(world, dt, stepDt);
         world.Profile.Part("rag step");
-        _proxies?.Step(world, env, dt, stepDt, _obstacles);
+        _proxies?.Step(world, env, dt, _obstacles);
         if (_proxies is not null) world.Profile.Part("rag proxy");
 
         // 3. Poses back, the whole body's position, freezing, publishing.
@@ -741,9 +820,22 @@ public sealed class RagdollSystem : ITickSystem, IStateHashed, IRagdollState, IR
         var table = world.Characters;
         var next = table.Next;
         var proxies = _proxies!;
+        var nextTask = table.NextTaskColumn;
+        var posture = table.ColumnOf(ColdColumn.Posture);
+        var carried = table.ColumnOf(ColdColumn.Carried);
+        var ragdollInput = table.ColumnOf(ColdColumn.RagdollInput);
+        bool hasProxies = proxies.Count > 0;
         bool advanced = _options is { AdvancedRagdolls: true };
         for (int i = 0; i < count; i++)
         {
+            if (nextTask[i] == HotColumns.DeadTask) continue;
+            if ((posture[i] & (byte)(PostureBits.Incapacitated | PostureBits.LimbDown)) == 0
+                && carried[i] == 0 && ragdollInput[i] == 0
+                && (!hasProxies || !proxies.IsWhole(table.IdOf(i))))
+            {
+                continue;
+            }
+
             var prepared = Prepare(world, i);
             if (!prepared.Ready || proxies.SetUp(world, i, prepared.Wanted, advanced)) continue;
 
@@ -761,9 +853,34 @@ public sealed class RagdollSystem : ITickSystem, IStateHashed, IRagdollState, IR
     void PrepareAll(World world, int count)
     {
         if (_prepared.Length < count) _prepared = new Prepared[count];
+        var table = world.Characters;
+        bool hasRagdolls = _ragdolls.Count > 0;
+        bool hasProxies = _proxies is { Count: > 0 };
         world.ParallelFor((count + SlotsPerJob - 1) / SlotsPerJob, job =>
         {
-            for (int i = job * SlotsPerJob, end = Math.Min(count, i + SlotsPerJob); i < end; i++) _prepared[i] = Prepare(world, i);
+            var nextTask = table.NextTaskColumn;
+            var posture = table.ColumnOf(ColdColumn.Posture);
+            var carried = table.ColumnOf(ColdColumn.Carried);
+            var ragdollInput = table.ColumnOf(ColdColumn.RagdollInput);
+            for (int i = job * SlotsPerJob, end = Math.Min(count, i + SlotsPerJob); i < end; i++)
+            {
+                if (nextTask[i] == HotColumns.DeadTask)
+                {
+                    _prepared[i] = default;
+                    continue;
+                }
+
+                if ((posture[i] & (byte)(PostureBits.Incapacitated | PostureBits.LimbDown)) == 0
+                    && carried[i] == 0 && ragdollInput[i] == 0
+                    && (!hasRagdolls || !_ragdolls.ContainsKey(table.IdOf(i)))
+                    && (!hasProxies || !_proxies!.IsWhole(table.IdOf(i))))
+                {
+                    _prepared[i] = default;
+                    continue;
+                }
+
+                _prepared[i] = Prepare(world, i);
+            }
         });
     }
 
@@ -2271,10 +2388,11 @@ public sealed class RagdollSystem : ITickSystem, IStateHashed, IRagdollState, IR
     }
 
     /// <summary>
-    /// Whether <paramref name="at"/> is inside an intact building room (original Kenshi PhysX collision group 4: collides with buildings and
-    /// characters, not terrain or exterior map features).
+    /// Whether a body at <paramref name="at"/> is indoors (original Kenshi PhysX collision group 4: collides with buildings and characters, not
+    /// terrain or exterior map features): in a room of an intact building with a real interior (<c>FUN_1405c8740</c>, <b>Verified</b>). In one
+    /// with a blank interior it meets the terrain, which is the floor of some (the Ash Dome Ruin).
     /// </summary>
-    static bool IsIndoors(World world, Vector3 at) => world.Sight.PlaceAt(at) >= 0;
+    internal static bool IsIndoors(World world, Vector3 at) => world.Sight.InsideRealInterior(at);
 
     /// <summary>
     /// Before a step: the touches of the simulated ragdolls' bodies cleared, their indoor collision flag (<see cref="BodyTag.Indoors"/>) refreshed,

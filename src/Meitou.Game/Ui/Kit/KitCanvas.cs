@@ -191,6 +191,11 @@ internal sealed class KitCanvas
     #region Buttons & Interactive Controls
 
     /// <summary>
+    /// How much of its alpha the image of a disabled <see cref="ImageButton"/> keeps.
+    /// </summary>
+    const float DisabledImageAlpha = 0.4f;
+
+    /// <summary>
     /// Draws a forged 9-slice button (<c>.m-btn</c>) with smooth hover brightening, 1px press sink, and active/danger styling.
     /// Returns <see langword="true"/> when clicked.
     /// </summary>
@@ -278,6 +283,37 @@ internal sealed class KitCanvas
         FocusRingIfFocused(id, drawR, Tokens.RadiusButton * Scale);
         return clicked;
     }
+
+    /// <summary>
+    /// Draws <paramref name="image"/> (none: nothing in its place) as a button with no plate, for an icon floating over the world: under the
+    /// pointer a dark rounded backing with a light rim comes up behind it, so a white icon shows it on any ground; a press darkens it and sinks the
+    /// button by 1px; a disabled one is dimmed and keeps its tooltip. Answers its left and right clicks.
+    /// </summary>
+    public (bool Clicked, bool RightClicked) ImageButton(ulong id, UiRect r, SampledTexture? image, bool disabled, Vector4 tint, string? tooltip)
+    {
+        var (hovered, pressed, clicked, _, rightClicked) = disabled
+            ? (false, false, false, false, false)
+            : Input.Interact(id, r, tooltip, focusable: true);
+        if (disabled && Input.Hovers(r)) Input.SetTooltip(r, tooltip);
+        if (rightClicked) Input.PlayClick?.Invoke();
+
+        float hover = Motion.Approach(id, hovered ? 1f : 0f, KitMotion.HoverTau);
+        bool sunk = pressed || hovered && Input.RightDown;
+        var drawR = new UiRect(r.X, r.Y + (sunk ? 1f * Scale : 0f), r.Width, r.Height);
+        float rad = Tokens.RadiusButton * Scale;
+
+        var backing = Tokens.Plate with { W = sunk ? 0.88f : 0.62f * hover };
+        if (backing.W > 0.01f) Renderer.Rect(drawR, backing, rad, Tokens.PaperLight with { W = sunk ? 0.60f : 0.38f * hover }, 1f);
+        if (image is { } shown) Image(shown, drawR, disabled ? tint with { W = tint.W * DisabledImageAlpha } : tint);
+
+        FocusRingIfFocused(id, drawR, rad);
+        return (clicked, rightClicked);
+    }
+
+    /// <summary>
+    /// Draws the whole of <paramref name="image"/> stretched to <paramref name="r"/>, its colours times <paramref name="tint"/>.
+    /// </summary>
+    public void Image(SampledTexture image, UiRect r, Vector4 tint) => Renderer.Texture(image, r, new Vector4(0f, 0f, 1f, 1f), tint);
 
     /// <summary>
     /// Draws a stance toggle row (<c>.stance-btn</c>) with a glowing 6px status pip.
@@ -660,6 +696,11 @@ internal sealed class KitCanvas
     #region Data Visualization (Bars, Stat Rows, Portraits, Editable)
 
     /// <summary>
+    /// The dark track under the medical bars and <see cref="ColourBar"/>.
+    /// </summary>
+    static readonly Vector4 BarTrack = UiTokens.Rgba(14, 11, 10, 0.85f);
+
+    /// <summary>
     /// Draws a Kenshi progress meter (<c>prog-empty</c> / <c>prog-filled</c>) at <paramref name="fraction"/> (<c>0..1</c>).
     /// </summary>
     public void ProgressBar(ulong id, UiRect r, float fraction, bool smooth = true)
@@ -690,6 +731,25 @@ internal sealed class KitCanvas
     }
 
     /// <summary>
+    /// Draws a meter filled with <paramref name="fill"/> to <paramref name="fraction"/> (<c>0..1</c>, not a number: empty) in the look of the clean
+    /// medical bars' Colour fills, on a track of <paramref name="back"/> (null: theirs); <paramref name="radius"/> in logical units (negative: theirs).
+    /// </summary>
+    public void ColourBar(ulong id, UiRect r, float fraction, Vector4 fill, Vector4? back = null, float radius = -1f)
+    {
+        float rad = (radius < 0f ? Tokens.RadiusBar : radius) * Scale;
+        Renderer.Rect(r, back ?? BarTrack, rad, Tokens.MetalEdge, 1f);
+
+        float shown = Motion.Bar(id, float.IsNaN(fraction) ? 0f : Math.Clamp(fraction, 0f, 1f));
+        if (shown > 0.002f) DrawFlatFill(BarInside(r, 1f), shown, fill, edgeInset: 0f, MathF.Max(0f, rad - 1f));
+    }
+
+    /// <summary>
+    /// The part of bar <paramref name="r"/> its fills take, <paramref name="inset"/> px inside its track.
+    /// </summary>
+    static UiRect BarInside(UiRect r, float inset) =>
+        new(r.X + inset, r.Y + inset, MathF.Max(0f, r.Width - inset * 2f), MathF.Max(0f, r.Height - inset * 2f));
+
+    /// <summary>
     /// Draws a multi-layer Kenshi medical/limb bar (Clean Bars or Rib Cage trough) with right-anchored stun/wear cap,
     /// smoothed damage trail, rate chevrons, and auto dark/light label contrast. With <paramref name="colour"/> the layers are flat token fills
     /// (the inspector's <c>Bar colours: Colour</c>) instead of the game's paper bar textures; <paramref name="hungerRow"/> draws the row's middle
@@ -699,13 +759,10 @@ internal sealed class KitCanvas
         bool colour = false, bool hungerRow = false)
     {
         float rad = cleanStyle ? Tokens.RadiusBar * Scale : 0f;
-        Renderer.Rect(trackR, UiTokens.Rgba(14, 11, 10, 0.85f), rad, cleanStyle ? Tokens.MetalEdge : null, cleanStyle ? 1f : 0f);
+        Renderer.Rect(trackR, BarTrack, rad, cleanStyle ? Tokens.MetalEdge : null, cleanStyle ? 1f : 0f);
 
         var (life, trail) = Motion.BarWithTrail(id, spec.LifeFrac);
-        float inset = cleanStyle ? 1f : 0f;
-        float innerW = MathF.Max(0f, trackR.Width - inset * 2f);
-        float innerH = MathF.Max(0f, trackR.Height - inset * 2f);
-        var innerR = new UiRect(trackR.X + inset, trackR.Y + inset, innerW, innerH);
+        var innerR = BarInside(trackR, cleanStyle ? 1f : 0f);
 
         // The Rib Cage track reaches 1px above its hole, under the cage, so the Colour fills' top edge sits 1px lower there.
         float edgeInset = cleanStyle ? 0f : 1f;
@@ -856,16 +913,16 @@ internal sealed class KitCanvas
 
     /// <summary>
     /// Draws a flat fill of <paramref name="fill"/> over <paramref name="frac"/> of the bar with a slightly lighter edge <paramref name="edgeInset"/>
-    /// below its top.
+    /// below its top, between its corners of <paramref name="radius"/> px.
     /// </summary>
-    void DrawFlatFill(UiRect innerR, float frac, Vector4 fill, float edgeInset)
+    void DrawFlatFill(UiRect innerR, float frac, Vector4 fill, float edgeInset, float radius = 0f)
     {
         var fillR = FillRect(innerR, frac);
-        Renderer.Rect(fillR, fill);
+        Renderer.Rect(fillR, fill, radius);
 
         float edgeH = MathF.Min(MathF.Max(0f, fillR.Height - edgeInset), MathF.Max(1f, MathF.Round(Scale)));
         var edge = Vector4.Lerp(fill, Vector4.One, 0.28f) with { W = fill.W };
-        Renderer.Rect(new UiRect(fillR.X, fillR.Y + edgeInset, fillR.Width, edgeH), edge);
+        Renderer.Rect(new UiRect(fillR.X + radius, fillR.Y + edgeInset, fillR.Width - radius * 2f, edgeH), edge);
     }
 
     /// <summary>
@@ -876,8 +933,9 @@ internal sealed class KitCanvas
 
     /// <summary>
     /// Draws the label, rate chevron, and tabular value for a medical bar (called after the rib-cage overlay in Rib Cage mode).
-    /// Splits label ink at the bright-fill edge (life, bandaged, or splint) so dark ink sits on bright fill and light ink sits on dark track;
+    /// Splits the ink at the bright-fill edge (life, bandaged, or splint) so dark ink sits on bright fill and light ink sits on dark track;
     /// in the Colour look (<paramref name="colour"/>) the ink on the fill is whichever of the dark and light inks contrasts more with its green.
+    /// The label and the rate are cut at the bar's ends, as the Faithful panel's are: the Blood row's run of <c>&lt;</c> can be 100 long.
     /// </summary>
     public void MedicalBarText(UiRect trackR, UiRect valueR, in MedicalBarSpec spec, float life, bool cleanStyle, bool colour = false)
     {
@@ -895,41 +953,27 @@ internal sealed class KitCanvas
 
         float textW = Renderer.MeasureText(displayLabel, fontPx);
         float textH = Renderer.LineHeight(fontPx);
-        float tx = trackR.X + (trackR.Width - textW) * 0.5f;
+
+        // A text longer than the bar starts at its left end, so the name stays and the end of the rate is cut.
+        float tx = MathF.Max(trackR.X + (trackR.Width - textW) * 0.5f, innerX + 4f * Scale);
         float ty = MathF.Round(trackR.Y + (trackR.Height - textH) * 0.5f - 1f * Scale);
 
-        if (spec.IsRobot)
-        {
-            Renderer.DrawText(displayLabel, tx + 1f, ty + 1f, fontPx, UiTokens.Rgba(10, 8, 7, 0.85f));
-            Renderer.DrawText(displayLabel, tx, ty, fontPx, Tokens.PaperLight);
-        }
-        else if (brightEndX <= tx)
-        {
-            Renderer.DrawText(displayLabel, tx, ty, fontPx, Tokens.PaperLight);
-        }
-        else if (brightEndX >= tx + textW)
-        {
-            Renderer.DrawText(displayLabel, tx, ty, fontPx, fillInk);
-        }
-        else
-        {
-            Renderer.PushClip(new UiRect(trackR.X, trackR.Y, MathF.Max(0f, brightEndX - trackR.X), trackR.Height));
-            Renderer.DrawText(displayLabel, tx, ty, fontPx, fillInk);
-            Renderer.PopClip();
+        // Cut at the bar's ends only: a rib cage hole can be lower than the text's line.
+        var lineR = new UiRect(innerX, ty, innerW, textH);
+        Renderer.PushClip(lineR);
+        if (spec.IsRobot) Renderer.DrawText(displayLabel, tx + 1f, ty + 1f, fontPx, UiTokens.Rgba(10, 8, 7, 0.85f));
 
-            Renderer.PushClip(new UiRect(brightEndX, trackR.Y, MathF.Max(0f, trackR.X + trackR.Width - brightEndX), trackR.Height));
-            Renderer.DrawText(displayLabel, tx, ty, fontPx, Tokens.PaperLight);
-            Renderer.PopClip();
-        }
-
+        DrawSplitInkText(displayLabel, tx, ty, fontPx, textW, lineR, brightEndX, fillInk);
         if (!cleanStyle && !string.IsNullOrEmpty(spec.RateText))
         {
-            float rateW = Renderer.MeasureText(spec.RateText, 11f * Scale);
+            float ratePx = 11f * Scale;
+            float rateW = Renderer.MeasureText(spec.RateText, ratePx);
             float rx = innerX + innerW - rateW - 4f * Scale;
-            float ry = MathF.Round(trackR.Y + (trackR.Height - Renderer.LineHeight(11f * Scale)) * 0.5f - 0.5f * Scale);
-            var rateCol = !spec.IsRobot && rx < brightEndX ? fillInk : Tokens.PaperLight;
-            Renderer.DrawText(spec.RateText, rx, ry, 11f * Scale, rateCol);
+            float ry = MathF.Round(trackR.Y + (trackR.Height - Renderer.LineHeight(ratePx)) * 0.5f - 0.5f * Scale);
+            DrawSplitInkText(spec.RateText, rx, ry, ratePx, rateW, lineR, brightEndX, fillInk);
         }
+
+        Renderer.PopClip();
 
         if (valueR.Width > 0 && !string.IsNullOrEmpty(spec.ValueText))
             DrawRightText(spec.ValueText, valueR, fontPx, Tokens.PaperLight);
@@ -938,6 +982,33 @@ internal sealed class KitCanvas
         {
             Input.HoveredTooltip = spec.Tooltip;
             Input.HoveredRect = trackR;
+        }
+    }
+
+    /// <summary>
+    /// Draws one line of bar text of width <paramref name="width"/>, <paramref name="fillInk"/> left of <paramref name="brightEndX"/> (the bright
+    /// fill's edge) and light ink right of it; <paramref name="lineR"/> is the part of the bar the text shows in.
+    /// </summary>
+    void DrawSplitInkText(string text, float x, float y, float px, float width, UiRect lineR, float brightEndX, Vector4 fillInk)
+    {
+        float right = lineR.X + lineR.Width;
+        if (brightEndX <= MathF.Max(x, lineR.X))
+        {
+            Renderer.DrawText(text, x, y, px, Tokens.PaperLight);
+        }
+        else if (brightEndX >= MathF.Min(x + width, right))
+        {
+            Renderer.DrawText(text, x, y, px, fillInk);
+        }
+        else
+        {
+            Renderer.PushClip(lineR with { Width = brightEndX - lineR.X });
+            Renderer.DrawText(text, x, y, px, fillInk);
+            Renderer.PopClip();
+
+            Renderer.PushClip(lineR with { X = brightEndX, Width = right - brightEndX });
+            Renderer.DrawText(text, x, y, px, Tokens.PaperLight);
+            Renderer.PopClip();
         }
     }
 

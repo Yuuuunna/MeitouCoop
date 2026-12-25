@@ -623,6 +623,7 @@ sealed unsafe class TracedGrass : IDisposable
 
         var cmd = (CommandList)open();
         cmd.Barrier(BarrierBatch.Full);   // the cards expanded this frame
+        _ctx.MarkStep(cmd, "gi scene, grass map");
         if (!incremental)
         {
             cmd.FillBuffer(_map.Handle, 0, _map.Size, 0);
@@ -846,7 +847,29 @@ sealed unsafe class TracedGrass : IDisposable
     /// <summary>
     /// The mask pass's constants (<see cref="GiScene.GrassRayParams"/>).
     /// </summary>
-    public Vector4 RayParams => _shown.Count == 0 ? default : RayParamsFor(_range, _tallest);
+    public Vector4 RayParams => _shown.Count == 0 ? default : RayParamsFor(_reach, _tallest);
+
+    /// <summary>
+    /// The distance of the nearest patch of the frame without a structure (<see cref="float.MaxValue"/>: every one has its own).
+    /// </summary>
+    float _untraced = float.MaxValue;
+
+    /// <summary>
+    /// How far grass is traced in fact (<see cref="ReachTowards"/>).
+    /// </summary>
+    float _reach = MinRange;
+
+    /// <summary>
+    /// The reach the rays and the far grass's own shading (<c>uGrassRayReach</c>) go by, a step on from <paramref name="reach"/> towards the range,
+    /// or towards the nearest patch without a structure. At the memory's limit the patches past some distance have none: told the whole range, the
+    /// grass there had neither the rays' shade nor its own and read flat and bright. A step a frame, so that it does not jump as patches come and
+    /// go. The patches' distances are the snapped eye's, off by up to <see cref="GridPad"/>.
+    /// </summary>
+    internal static float ReachTowards(float reach, float range, float untraced)
+    {
+        float target = MathF.Min(range, MathF.Max(untraced - GridPad, MinRange * 0.25f));
+        return reach + (target - reach) * 0.1f;
+    }
 
     /// <summary>
     /// How far from the eye, across the ground, pages are traced this frame: the scene's reach within <see cref="MinRange"/> and
@@ -881,6 +904,8 @@ sealed unsafe class TracedGrass : IDisposable
             MakeRoom(frame, -1);
         }
 
+        _reach = ReachTowards(_reach, _range, _untraced);
+
         bool patchesChanged = GatherPatches(foliage, eye);
         PrepareCuts(cuts);
         if (patchesChanged || _cutsHash != _steadyCutsHash || _budget > _steadyBudget) _steadyValid = false;
@@ -892,6 +917,7 @@ sealed unsafe class TracedGrass : IDisposable
             if (list is not null)
             {
                 list.Barrier(BarrierBatch.Full);
+                _ctx.MarkStep(list, "gi scene, grass refit");
                 foreach (var entry in _swayed) entry.Blas.RefitBottom(list, new ReadOnlySpan<TriangleGeometry>(in entry.Geometry));
             }
             SwayedTriangles = fastSway;
@@ -911,6 +937,7 @@ sealed unsafe class TracedGrass : IDisposable
         if (list is not null)
         {
             list.Barrier(BarrierBatch.Full);
+            _ctx.MarkStep(list, "gi scene, grass refit");
             foreach (var entry in _swayed) entry.Blas.RefitBottom(list, new ReadOnlySpan<TriangleGeometry>(in entry.Geometry));
         }
 
@@ -1183,6 +1210,7 @@ sealed unsafe class TracedGrass : IDisposable
         int builds = 0, triangles = 0, swayTriangles = 0;
         bool budgetFull = false;
         complete = true;
+        _untraced = float.MaxValue;
         float phase = foliage.RayGrassPhase;
         float pageSize = FoliageRenderer.RayGrassPageSize;
         float cellCenterX = (_patchCellX + 0.5f) * GridSnap, cellCenterZ = (_patchCellZ + 0.5f) * GridSnap;
@@ -1190,12 +1218,20 @@ sealed unsafe class TracedGrass : IDisposable
         var patches = CollectionsMarshal.AsSpan(_patches);
         for (int i = 0; i < patches.Length; i++)
         {
-            if (_shown.Count >= MaxInstances) break;
-
             ref readonly var patch = ref patches[i];
+            if (_shown.Count >= MaxInstances)
+            {
+                _untraced = MathF.Min(_untraced, patch.Distance);
+                break;
+            }
+
             var entry = Current(open, foliage, in patch, cuts, frame, ref builds, ref triangles, ref budgetFull, out bool pending);
             if (pending) complete = false;
-            if (entry is null) continue;
+            if (entry is null)
+            {
+                _untraced = MathF.Min(_untraced, patch.Distance);
+                continue;
+            }
 
             _shown.Add((entry, patch.Sprite, patch.Sunk, patch.Coverage));
             if (patch.Sway != 0f)

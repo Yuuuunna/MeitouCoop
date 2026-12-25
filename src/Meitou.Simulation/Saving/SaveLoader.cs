@@ -132,6 +132,7 @@ public static class SaveLoader
         LoadTowns(world, save, data, context);
         TownTwins.Make(world, data);   // the twins the save does not hold, and the radius of those it does
         LoadPlatoons(world, save, data, options, loaded, playerIndex, races, parts, bySource, assembly, context);
+        ChristmasOutfitSave.Restore(world, bySource);
         LinkSlavePlatoons(world, context);
 
         // Stolen items name their owners once those are made (the rest as NPC platoons are).
@@ -145,6 +146,10 @@ public static class SaveLoader
         }
 
         RestoreSelection(world, camera, handles, bySource, playerIndex);
+
+        // On a server no remote seat is connected at load: unload unattended human characters immediately before tick 1 so offline players' squads
+        // never wake zones or face attacks after a restart or crash.
+        if (world.Settings.Server is not null) world.Departures.DepartOnLoad(world);
 
         // The save's platoons are the world's start: the code mods' platoon observers hear only of changes from the first tick.
         world.Platoons.ForgetNotices();
@@ -350,8 +355,8 @@ public static class SaveLoader
     /// </summary>
     static void HookTownMachines(World world, SaveGame save, PopulationData data, SavedPopulation context, Production.ProductionSystem production)
     {
-        production.RestoreTownMachine = TownMachineSave.Restorer(save, data.Items, NoteMachine, data.Factions);
-        production.RestorePieceMachine = TownMachineSave.PieceRestorer(save, data.Items, NoteMachine, data.Factions);
+        production.RestoreTownMachine = TownMachineSave.Restorer(save, data.Items, production, NoteMachine, data.Factions);
+        production.RestorePieceMachine = TownMachineSave.PieceRestorer(save, data.Items, production, NoteMachine, data.Factions);
 
         void NoteMachine(Production.Machine m)
         {

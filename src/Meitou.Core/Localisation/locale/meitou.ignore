@@ -68,6 +68,7 @@ Attacking
 Audio
 Auto save
 Auto save time (minutes)
+Avg. Price
 BEING EATEN ALIVE!!
 Backpack
 Backspace
@@ -115,9 +116,13 @@ Buy
 Buyback
 Buyer's money:
 CONTINUE
+Can only be placed on certain locations (marked by blue nodes).
 Can't afford c.{1} for bed rental.
+Can't build too close to another town.
+Can't place in a building you don't own.
 Cancel
 Cancel All:
+Cannot build inside incomplete buildings.
 Cannot dismiss the only remaining character in the faction.
 Cannot find any towns from the game start town list.
 Cannot learn this yet
@@ -326,15 +331,16 @@ Gone forever. RIP.
 Graphics
 Green
 Ground Fertility:
+Ground needs to be more level.
 Growing
 Growth Rate
 Gunner is tracking a target, about to take a shot.
-Head
 HOLD POSITION means that the selected character won't run off to fight enemies, even to protect his allies.  He will hold his position and only attack any enemy that comes into close range.  He will still use a crossbow normally, but won't move around obstacles to get a shot.  Use this setting to tactically position fighters, or just to keep non-combatants away from the fighting.
 Hacker class
 Hackers
 Harpoon limit
 Harpoon resistance
+Head
 Heal Allies
 Healing bonus:
 Health KO point:
@@ -361,6 +367,8 @@ Hungry
 I can't carry anyone with this arm.
 I can't get out of here.
 I can't get there.
+I don't have a medkit.
+I don't have a splint kit.
 I don't have any building materials.
 ILLEGAL GOODS!
 Idle characters at home will sit down on chairs and benches, if you have any
@@ -395,6 +403,8 @@ Ingredients
 Injuries
 Injuries:
 Input
+INT8 (RX 6000)
+INT8 (RX 7000)
 Invalid item!
 Inventory
 Invert mouse X
@@ -412,10 +422,10 @@ It will no longer close and needs to be repaired.
 Jobs
 KO point:
 Katana class
-Key bindings
 Katanas
 Keep your [Looks Like A Slave] level as low as possible, wear clothing or disguises and find a plastic surgeon to restore your hair. Don't get spotted.
 Keep your [Looks Like A Slave] level as low as possible, wear clothing or disguises and find a plastic surgeon to restore your hair. You should be safe if you stay out of towns.
+Key bindings
 Kidnap
 Kidnapped
 Knocked out cold.
@@ -430,6 +440,7 @@ Level {1,num}
 Lightweight
 Limb trauma
 Limbs disabled:
+Lite
 Load
 Load game
 Loaded
@@ -481,6 +492,8 @@ Money:
 Move
 Moving
 Music volume
+Must be placed inside a building.
+Must be placed outside or on a roof.
 My arm is broken!
 Name
 Name:
@@ -505,6 +518,8 @@ No bleeding
 No jobs assigned
 No power
 No problem!
+No resources at this location, mining would be pointless.
+No valid usage nodes.
 No workers
 No workers required until the crop is ready to harvest.
 Nobody is manning this turret.
@@ -554,12 +569,12 @@ Overloaded
 Overview
 Overwrite save '{1}'?
 PAUSE CONSTRUCTION
-Pause Game
 Paid
 Paid c.{1}
 Paid c.{1} for bed rental.
 Paid c.{1}k
 Passive
+Pause Game
 Pay Bounty
 Pay c.{1,num}
 Perception
@@ -589,6 +604,7 @@ Precision Shooting
 Precision shooting
 Press
 Pressing this button will order your selected characters to automatically heal everyone else in the squad, including themselves. They will need a medkit in their inventory.
+Price mark-up
 Private
 Production queue empty
 Production speed
@@ -651,7 +667,6 @@ Roll
 Rotate:
 Run Speed Penalty:
 Run speed:
-Shirt
 SKIP
 STORAGE
 Sabre class
@@ -665,10 +680,12 @@ Sciences
 Security:
 Seen!
 Sell
+Sell value
 Set Free
 Severe limb damage has now led to critical blood loss. You will die without medical attention.
 Shadows
 Share Food
+Shirt
 Shoot At
 Shoot first, ask later
 Show movement marker
@@ -730,6 +747,8 @@ The additional penalty to range, speed and power that resulted from having a hei
 The amount of accuracy error, in degrees. Higher numbers are poor, 0 is perfect accuracy.
 The amount of power currently stored in the battery for use in emergencies.
 The bounty will expire in {1,num} hr
+The building blocks another building use nodes.
+The building has one or more parts on invalid ground.
 The building is damaged.
 The building is in good condition.
 The building is under construction and at {1,num}% completion.
@@ -756,6 +775,7 @@ The output is full. Empty out the items and put them in a storage box or somethi
 The power output when the battery is in use and being drained.
 The richness of natural {1} present in this location. Anything over 50% is considered good.
 The turrets height above the last target we aimed at.
+There are characters in the way.
 There is currently not enough wind to drive the machine.
 Thievery
 This battery is being charged.
@@ -771,6 +791,7 @@ This character has been kidnapped, law enforcers will try to help
 This character is currently committing {1}, make sure nobody witnesses it.
 This character is not wanted by the local faction
 This character is wanted by the authorities. Turn them in for a reward.
+This crop will not grow in this environment.
 This faction name already exists
 This guy is dead and gone.
 This guy is unconscious and probably needs medical attention and rest.
@@ -813,6 +834,7 @@ Time left to harvest
 Time left to harvest all plants before they go bad.
 Time remaining:
 To add jobs, hold shift key when giving an order
+Too close to another building.
 Tools
 Total Metals:
 Total Weight:
@@ -1126,7 +1148,6 @@ Run
 SMAA
 SSAO
 Search bar
-Secondary
 Shem
 Shun
 Sinkuun
@@ -1150,6 +1171,8 @@ Surfaces
 Swamp Turtle FIX
 Tab
 Tab / H
+Tech Hunter
+Tech Hunters
 The Black Desert
 The Crags
 The Crater
@@ -1165,6 +1188,8 @@ The Pits East
 The Shrieking Forest
 The Swamp
 The Unwanted Zone
+Thrall
+Thrall Masters
 Title
 Title dust
 Tooltip

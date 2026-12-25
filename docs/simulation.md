@@ -64,7 +64,8 @@ never walked. `Machines.Worked` counts the ticks the machines work, which the sm
 research views (they also read characters) refresh on.
 Smith and craft views (**engine choice**): `SmithViewCache` keeps a bench's `CraftSmithView` while its machine, smith, name, effective level (by bits),
 penalty and queued options are unchanged, and the map while every bench's is. `CraftOptionsCache` keeps one option list per bench record (shared by
-its benches) until research replaces `UnlockedCrafts`, and the site map until the crafting machines (compared by reference, in order) change.
+its benches) until research replaces `UnlockedCrafts`, and the site map, which holds the stations the faction lists (`CraftStationsView`), until their machines
+(compared by reference, in order) change.
 
 Viewer (**engine choice**): the publish builds the snapshot for a viewer, a `PlayerState` over any seat (`PlayerRoster.ViewOf(seat)`; `World.Player` for the
 host's own publish), and every read of the player in it, in the systems' publish helpers too, reads that viewer. A character is filled public members first, then
@@ -78,7 +79,7 @@ machine (`Machine.ShownView`), put on top for the seats that show it.
 Item grids (**engine choice**, `World.GridShown`): of the selection, the first by slot (the inventory window's default), the lead and the selected
 loot or container opener get a `CharacterSnapshot.ItemGrid`. The open loot's body, the trade's held customer and characters with pinned windows
 (`ShowInventoryCommand`) also get grids. A newly shown character has its grid in the same publish, paused too.
-`PlayerState.AllSelectedGrids` (set each frame by the host while the control directory, `--exec` or the console is active) publishes every selected
+`PlayerState.AllSelectedGrids` (set each frame by the host while the TCP control channel, `--exec` or the console is active) publishes every selected
 one's, as the agent's orders read the whole selection.
 
 ### Tick ahead
@@ -141,7 +142,9 @@ It is null in a single player's game, whose state hash and saves it leaves uncha
 `SendRate` (default 15) is the target number of updates per real second at every game speed ([replication](replication.md#transport-and-fan-out)).
 
 **Sustained load** (`ServerWorkload`, dedicated listener only). After 3 unpaused seconds over the 33.3 ms budget per tick
-(smoothed loop work including capture, excluding the limiter), the 1x loop runs at most one tick before servicing the hub.
+(smoothed loop work including capture, excluding the limiter), the 1x loop runs at most one tick before servicing the hub. Up to 3 further
+owed ticks wait for the next frames (`SimulationClock.MaxBacklog`), and a dedicated server's loop sleeps only until its next tick is due
+(`HeadlessGameLoop.FramePeriod`), so short frames make up for long ones.
 [Slowshift](dedicated-server.md#server-config) switches the simulation and published clock to 15 Hz by default. Each step covers 1/15 game second.
 Tick numbers still advance by one. Fixed tick counts and deadlines already expressed in ticks therefore cover more game time at 15 Hz.
 With Slowshift off, the world keeps 30 Hz and only routine NPC decisions, town, captive and loot searches count their periods at 15 Hz
@@ -273,14 +276,17 @@ human stood in them. Headless `--server --load` of the same save with `seat-join
 and the town's NPCs around it in `world`. ms per tick, 20 seats, 6 threads, before / after: 318 and 175 / 197 and 213 (no cameras), 306 and 273 / 181 and 203 (cameras: 22 % more
 characters).
 
-**Logging off** (**Engine**, a server's world; `OfflineDepartures`, at the population's check). A living character of a human faction is unattended while no
-present player commands its squad (`ClanMembership.Attended`; seat 0 never counts on a server): a squad delegated to players (a control list with
-names, [Ownership and leadership](#ownership-and-leadership)) while none of them is connected, the owner not counting; any other squad while no
-connected seat of the faction may control it (every seat for an open squad, the owner alone for one denied to all). An unattended character
-leaves the world once it is not carried, imprisoned or in a fight (`CharacterCold.InCombat`), no awake character of another faction fights it, none
-that regards it as an enemy aims its task at it or stands within 1500 (the outdoor sight range; an unattended character threatens only whom it
-fights, so logged-off clans do not hold each other), and its squad has been unattended for `ServerScaling.LogoutSeconds` (60 game seconds; no wait
-inside a placed town's radius or an outpost of its own faction). Leaving, it gets out of bed and drops a carried player. A carried NPC
+**Logging off** (**Engine**, a server's world; `OfflineDepartures`, at server load, immediately on client disconnect and on the population's check). A living character of a human faction is unattended while no
+present player commands its squad (`ClanMembership.Attended`; seat 0 never counts on a server): a squad delegated to current faction members (a control list with
+names still belonging to the faction, [Ownership and leadership](#ownership-and-leadership)) while none of them is connected, the owner not counting; any other squad
+(including one whose list names only former members) while no connected seat of the faction may control it (every seat for an open squad, the owner alone for one denied
+to all). At server load (`DepartOnLoad`, before tick 1), every unattended living character that is not carried or imprisoned leaves the world immediately regardless of
+combat state or nearby enemies, so offline players' squads never wake zones or face attacks after a restart or crash. On client disconnect (`HubInbound.LeaveSeat` ->
+`World.DepartOffline`) and at each population check, an unattended character leaves immediately once it is not carried, imprisoned or in a fight (`CharacterCold.InCombat`),
+its combat logout timer (`ServerScaling.LogoutSeconds`, 60 game seconds from leaving combat or being directly fought/targeted) has expired, no awake character of another
+faction fights it, and none that regards it as an enemy aims its task at it or stands within 1500 (the outdoor sight range; an unattended character threatens only whom it
+fights, so logged-off clans do not hold each other). While any of a connected seat's characters would stay in the world on disconnect (`SeatView.CharactersStayOnLeave`,
+protocol 96), the client's leave and exit dialogs warn the player and require confirmation before leaving. Leaving, a character gets out of bed and drops a carried player. A carried NPC
 leaves and returns on its shoulder. A reciprocal NPC carry also follows the carrier's offline freeze. The suspended NPC keeps its squad loaded
 so storage cannot discard its membership. No seat selects a departed character.
 A departed character (`CharacterCold.Departed`) stays in the table and its squad, is suspended every tick as a held clan's
@@ -291,7 +297,7 @@ A departed character is back at the first check after its squad is attended agai
 is. Dedicated servers default to `noOfflineFood: true`: unattended characters still in the world neither accrue hunger nor eat, and the
 final logout does not queue Rest. With the rule off, those characters retain ordinary eating while unattended hunger follows `MedicalContext.HungerStopped`, and the logout queues the usual Rest.
 Manual Rest and the existing departure and freeze rules are unchanged. Nothing of this is saved: after a load everyone is in the world and
-leaves again by the same rules. A prisoner suspended by `freezeOffline` keeps the cage occupied while untargetable. Another arrest cannot
+unattended characters depart immediately on load (`DepartOnLoad`). A prisoner suspended by `freezeOffline` keeps the cage occupied while untargetable. Another arrest cannot
 replace that prisoner in the same cage. Bases are not touched: machines run on ([`freezeOffline`](replication.md#server-rules) still pauses them).
 
 **Offline cages** (**Engine**, a server's rule, off by default: `--offline-cages-open`, `offlineCagesOpen` in
@@ -512,8 +518,8 @@ Kidnap proposals query a grid of possible victims at their committed positions. 
 Large medic goal rounds query a patient grid and restore slot order before choosing a patient.
 
 **Look rounds** (`LookRound<T>`, `IRoundLook<T>`; **Engine**, a server's world only: `Settings.Server` set, no setting). A slow-world look whose characters each keep
-what their finders find runs as propose, then grant. *Propose*, on the workers (2 turns per job for arrest goals and medic jobs, 4 for kidnap, 8 elsewhere,
-inline below `World.ParallelFromJobs` jobs). Each character
+what their finders find runs as propose, then grant. *Propose*, on the workers (4 turns per job for kidnap, 8 for the medic goal and sight, 2 elsewhere;
+inline below 2 jobs). Each character
 that takes a turn reads only the state at the start of the pass and writes one proposal into its own entry; nothing it calls fans out (the pool is not reentrant). What
 the finders would make on first need is made on the tick thread before the fan-out. A step that would write shared state (a town's fixtures registered on first need, a
 cache due to be gathered again), may run a code mod's hook, or reads scratch not shown to be its own marks the proposal serial instead. *Grant*, on the tick thread in slot
@@ -521,9 +527,9 @@ order: each proposal is applied; a serial one's look runs there, at its place, a
 count. The looks run so far take nothing in the look (each keeps picks by slot; the act-outs take), so a grant keeps the proposal as it is; what a round's look sees later
 than a serial one is a write a lower slot's look made on the tick thread in the same pass (a town registered), at its next turn. *Town goals* (`TownGoals.Look`): made
 before the fan-out: the lift finders' census of the tick, the corpse candidates and cage list, the lock system, the shoo finder's senses, the placed nests; serial: a
-carrier's look (the bed search's node borrowing and bed filters, the cage finder's registration), a raider's (216: the ransack finder's record memo and door planner,
-the lock system's gate graph), a store finder's while a storage filter or priority system is registered, a look whose corpse or disposal towns, confiscation town or
-stash town are not registered yet, and a disposal look while the disposals are due to be gathered again (`CorpseMachineCache.Fresh`). *Loot goals* (`LootGoals.Look`):
+carrier's look (the bed search's node borrowing and bed filters, the cage finder's registration), a store finder's while a storage filter or priority system is registered, a look whose corpse or disposal towns, confiscation town or
+stash town are not registered yet, and a disposal look while the disposals are due to be gathered again (`CorpseMachineCache.Fresh`). A raider's look (216) is a round's: the ransack finder's
+record memo is concurrent, its door and gate planners are each thread's own, and the gate graph is made under a lock. *Loot goals* (`LootGoals.Look`):
 the sweep collects the sets a turn's finders read (squad goal list, lootable characters, bodies being looted, ground items walked to, free ground weapons) on the tick
 thread at the first turn that needs each, as a single player's look does; a proposal reads a copy of them. Nothing is serial: the finders call no hook, and their only
 writes are the looter's own personality roll on first use (`Personality.Of`, the same value on any thread), which no other proposal reads, and what the reach test
@@ -537,7 +543,16 @@ the look, and so does a loaded 58, 57 or 250 entry of the second list (an order)
 the start asks the finder again. Both medic rounds' only writes are the dialogue personality rolls on first use (`Personality.Of` on the medic and, for a stranger's
 `Helps`, the patient; one value from any thread, the faction being fixed in the pass). *Warden goals* (`WardenGoals.Look`): the cage list is made before the
 round; 86's finder hands its home to the grant, which clears the home's house flag (no finder of the look reads the flag); so the
-round's picks are the serial look's. The lock system's assault look (`AssaultGoals.Look`) stays serial. *Arrest goals* (`ArrestGoals.Look`): the town duties,
+round's picks are the serial look's. *Assault goal* (`AssaultGoals.Look`): goal 270's target pick runs on the workers (each thread its own gate planner; the build data the wall
+finder reads is a concurrent memo) and is kept by slot in the grant; no finder reads a kept pick. *Rescue goals* (`RescueGoals.Look`): the bodies being
+lifted and the unconscious bodies are listed and the bed search prepared before the round, as the serial look lists them once; skipped while a bed filter or
+shared furniture is registered. *Carry and put-in jobs in the decision look* (`CarrySystem.CarryJobs`, `BedSystem.PutInJob`, through `ILookRoundSource`, as
+the medic jobs): the rescue, forage and bed finders run before the look on its start's state; a lift, loot or bed trip started or given up in the look, by any
+source (`CarrySystem.ClaimChanges`, `BedSystem.TripChanges`), drops the answers, so a later character's check finds again on the live state, as the serial
+look's does; skipped while a bed filter, storage
+hook or shared furniture is registered. *Sight* (`SightSystem.SeeOthers`): the cursor's entry and the read-only gates run on the workers; the grant moves the
+cursor, lets go of a quiet pair no longer sensed and runs a passing entry's whole reaction again on the tick thread, so a reaction sees the writes of lower
+slots' reactions; an entry whose gates failed on the start's state is not asked again. *Arrest goals* (`ArrestGoals.Look`): the town duties,
 the crime system's senses and the cage list are made before the round; serial: a look whose cage finder would register its town candidates' fixtures first; the
 finders read no pick, so the round's picks are the serial look's. The captive goals' look (`CaptiveGoals.Look`) stays serial: its desires and finders write as
 they read (the kill rate's town timer made on first read, the fate finder's memory, which decides whether a later member's pick is fresh, and the
@@ -887,7 +902,8 @@ waits silently until it is up; one with a provider is a step the act-out carries
   `FUN_1405086d0` without the permanent flag) the first time it meets the character, once every character and fixture they name is there; the chooser scores them from then on
   ([decision step](#decision-step)). Left out: a row no system owns, a target character or site that is not in the world, a handle that names nothing, ground-item pick-ups (a runtime
   item id) and the Medic / Rescue buttons' one-shot looks. An owner with a detail (`IOrderOwner.SaveKind` / `LoadDetail`) codes it in Meitou's own key. Before an order is first checked,
-  its owner readies what its live command would (`IOrderOwner.Restored`): production makes the machine of a rock, town dummy or seat, which no save holds (without it the operate order
+  its owner readies what its live command would (`IOrderOwner.Restored`): production makes the machine of a rock, town dummy or seat, which no
+  save holds, and of a town's bench, which has none until an order or a worker comes (without it the operate order
   was `Gone` and a miner stood idle after a load, #598). Of the add function's job-form remaps Meitou makes all but 146 → 234 (`OrderSave.LoadedRow`; 136 → 137 has no loaded 137 entry yet, so it is dropped, [loaded entries](game/ai-tasks.md#precedence)). Hashed as the move-only
   queue was while it holds only that (nothing, a started order alone, started moves), else under its own mark.
 
@@ -1053,7 +1069,7 @@ original's table (CHARACTER → claimed, live character, state 1/0/2, player fla
   save already has them).
 - **Save**: CAMERA `usedUniques*` as the original (claimed entries; prisoners derived again). Handles are the written character's for player
   squads, else the loaded save's, else null (NPC handles are not tracked back from the writer).
-- **Return**: only under a server's [boss respawn](#boss-respawn-meitou-only), which erases a dead or held unique's entry and retires its old body.
+- **Return**: only under a server's [boss respawn](#boss-respawn-meitou-only), which erases a dead, held or unconscious unique's entry and retires its old body.
 - **Not built**, dead in the original: FACTION `special squads` (never spawned) and the `UniquePlatoon` missions that only they would run
   ([special squads](game/factions-squads-towns.md#unique-characters), **Verified**). Import is built ([save.md](formats/save.md#importing-a-game-savemanagerimportgame-fun_140378a30)).
 
@@ -1119,9 +1135,24 @@ Eight Faithful/Meitou switches (the fifth, campaign inheritance, under Campaigns
   hunger, degeneration or death. Faithful: it comes back as it left.
 - **Wild squads stay** (`KeepWild`). Meitou: a wild site (sector or nest) that unloads keeps each squad with someone alive as a `StoredSquad`
   (nothing leaves a nest's pool) and makes them first, where they stood, when it loads; they count against the site like a save's wild
-  platoons (but not in the area tick's load while out of the world, so the loaded sectors still refill as the original's do), heal as above, and a save writes them as wild platoons. Faithful (the original): dropped, a nest paying for its hurt squads, and a
-  save's wild platoon despawned on leaving (the orphan timer); an occupier is kept either way ([occupation](#package-classes)). **Observed** (headless, synthetic sectors and nests): Meitou keeps 12 squads and
-  brings back a renamed character; Faithful remakes the squads from the seed.
+  platoons (but not in the area tick's load while out of the world, so the loaded sectors still refill as the original's do), heal as above, and a save writes them as wild platoons, their dead too. Faithful (the original): dropped, a nest paying for its hurt squads, and a
+  save's wild platoon despawned on leaving (the orphan timer); an occupier is kept either way ([occupation](#package-classes)), and so is a squad a
+  code mod's veto keeps ([modding](modding.md#registration-surface), `WildSquadDropped`).
+  **Observed** (headless, synthetic sectors and nests): Meitou keeps 12 squads and brings back a renamed character; Faithful remakes the
+  squads from the seed.
+  A sector keeps no more squads than one of its biome group makes (`HomelessCount`, `PopulationSystem.SectorKeepsAnother`; 1 in most groups):
+  those standing in it when it unloads, in the order it got them, those that walk into it unloaded and a save's homeless platoons in it, each as
+  it leaves the world. The rest leave for good as in Faithful, also while neighbouring sectors hold fewer than theirs (engine choice: without a
+  limit traders and other squads passing through pile up in the sectors a player comes back to, #3324). A platoon in a zone without a sector (its
+  biome group makes no homeless squads: Rebirth, Port South and Okran's Shield stand in such zones) counts against the nearest one. An occupier, a
+  persistent platoon and a code mod's spawn are kept over the limit and take no place in it, and so are slaves, escaped ones too, while their
+  master is in the world or kept, slaves of slaves with them; slaves out of the world leave with a master the limit drops,
+  and theirs with them, but for a squad that has slaves of another master too, who remains. A code
+  mod's veto can keep any of those the limit drops (`WildSquadDropped`; a save's platoon, `PlatoonDespawned`), and what it keeps takes a place in
+  the limit like any other squad. A nest's squads are bounded by its pool.
+  A kept squad holds the town it is in and the hour it came in (`TownStay`, saved as `currenttown` / `towntime`), so a trader's stay of
+  5 to 8 hours runs on while it is away, as in the original, whose platoon keeps its blackboard across the unload (`FUN_1407ee2d0`,
+  `FUN_1407ef4b0`, `FUN_1407ebdf0`, **Verified**).
 - **Towns keep their schedule** (`ResidentSchedule`). Meitou: a town squad that comes back after at least an hour unloaded (`ScheduleAfterHours`) is
   marked `Squad.Resume`; each member's first think picks where its plan's walk ends (its bed at night, the counter, its node, seat or gun; a ring of 4 by member index, walkable only), the serial step moves it there (Movement would overwrite a move from the parallel think) and
   the act-out goes on from there, so the town looks as if it had lived through the time; nothing runs while it is unloaded. Faithful (the
@@ -1161,7 +1192,8 @@ Implemented (`PopulationRoaming.cs`):
   200 random town pairs go by road at preference 0.6; about 10 % of roads have a `length` well under their drawn length (0.17-0.44 ×, median
   1.00), which the original's cost uses as is, so a faction with preference 0.3 still takes the Hub-Stack road (walked 34000 vs 16900 straight).
 - **Hand-off**: a stand-in that travelled comes back on the nearest walkable point (`WalkableSpots.Nearest`: rings of 4 to 128 units, eight
-  directions each); its kept characters keep their offsets round it, each moved to a walkable point within 32 if needed, else onto it, and each
+  directions each). If those miss, `ActivationSpot` tries the stranded walker's nearest polygon within 600, accepting only ground level.
+  Its kept characters keep their offsets round it, each moved to a walkable point within 32 if needed, else onto it, and each
   stands on the surface at terrain level there, not a ruin's upper floor or a wall's top over it (`WalkableSpots.Moved`, #731; engine choice), kept
   squads and a save's platoons alike. A town's
   own or wild platoon, or one that did not move, keeps its characters' exact places. The original (**Verified**): the activation
@@ -1210,7 +1242,7 @@ Implemented (`PopulationRoaming.cs`):
     with `interior` references, so bandits stop outside the Hub ([patrol task](game/factions-squads-towns.md#off-screen-world)).
     A squad belongs to the sector it stands in: one that walks into an unloaded sector leaves the world (after the roaming
     10 s grace outside the active zones, ≥ 1382.4 from every player character), kept there with
-    `KeepWild` up to that sector's count, else dropped. The area tick refills the loaded sectors, all taken as one island (engine choice): while below the sum of their shares one sector is drawn by weight and, if it makes no squad (no spot), the next in the same look, as the original. Sectors a town stands in (re-read each refill, not Ruins or points of interest) and the one under the camera focus are never refilled; a town's sector makes none at load either (#1311).
+    `KeepWild` up to that sector's count (the limit of every squad the switch keeps, above), else dropped, unless a code mod's veto keeps it (`WildSquadDropped`). The area tick refills the loaded sectors, all taken as one island (engine choice): while below the sum of their shares one sector is drawn by weight and, if it makes no squad (no spot), the next in the same look, as the original. Sectors a town stands in (re-read each refill, not Ruins or points of interest) and the one under the camera focus are never refilled; a town's sector makes none at load either (#1311).
     **Observed** (headless, Fog Islands, one zone loaded): a fogman squad walks a sector a few minutes; leaving, a fresh one is made.
 
 Implemented (`PopulationCampaigns.cs`; [original rules](game/factions-squads-towns.md#campaigns),
@@ -1357,14 +1389,16 @@ Its id is `clan_<n>`. Typed names must be unique and meet the [naming rules](lau
 left keeps its characters and sleeps once no present seat plays it. `ClanInviteCommand(seat | player id)` (owner only) asks another seat (not seat 0, not one of the faction) to play the inviting seat's faction:
 the invitation lives on the roster (`PlayerRoster.Invites`), lapses after 180 game seconds, is not saved or hashed, a repeat replaces it, and `ClanWithdrawInviteCommand(seat)` withdraws it. `ClanAcceptCommand(from, characters)` moves the invited seat
 to the inviting faction (refused without an invitation, or once the inviter has moved), bringing the named characters into new squad(s) there, as many as the faction's character cap
-(`SquadManagement.HeadCap`), the squad limit and a squad's size take; a seat that came without characters can leave only with ones it is given or the faction shares.
+(`SquadManagement.HeadCap`), the squad limit and a squad's size take (empty squads do not count here, `SquadManagement.SquadsInUse`: at the limit the first one makes way for the new squad, `SquadManagement.MakeWay`; NEW SQUAD counts them, as the original; a solo player joins only when all of theirs fit: see below); a seat that came without characters can leave only with ones it is given or the faction shares.
 **Engine** (`FreeClans`): accepting keeps the previous selection in order among characters who joined and shows the first selected character's squad.
 Switching squads with Tab or the squad bar selects the new squad's first member. Neither action issues orders.
-When a solo player accepts an invitation (leaving no member in their old faction), all of their living characters, money (`ClanMembership.BringMoney`), houses/outposts/buildings (`PropertyTransfers.TransferAll`), completed research (`ResearchState.Merge`) and known factions transfer automatically into the target faction. `ClanDeclineCommand` closes one. `ClanKickCommand(member)` (owner only) moves another member (not seat 0) into a fresh clan of their own, inheriting the same knowledge as a voluntary split and taking the living characters they brought first, then unclaimed ones in exclusively delegated squads.
+When a solo player accepts an invitation (leaving no member in their old faction), all of their living characters, money (`ClanMembership.BringMoney`), houses/outposts/buildings (`PropertyTransfers.TransferAll`), completed research (`ResearchState.Merge`) and known factions transfer automatically into the target faction. When the target's character cap (counting the new member) or squad limit cannot
+take all of them the join is refused, the player is told so and the invitation stays open: nobody would play the characters left behind (#3455). A squad whose last member goes to another faction (joining, leaving, a kick, a trade) is removed (`SquadManagement.DiscardVacated`), but for the faction's last one, one the players do not lead and one a code mod set up (`Squad.ModHeld`); one made with NEW SQUAD or emptied by hand stays until it makes way at the limit. `ClanDeclineCommand` closes one. `ClanKickCommand(member)` (owner only) moves another member (not seat 0) into a fresh clan of their own, inheriting the same knowledge as a voluntary split and taking the living characters they brought first, then unclaimed ones in exclusively delegated squads.
+Characters of offline members that left the world count as the faction's here, and an exclusively delegated squad's go with a kicked member who is offline.
 A split leaves one character behind unless all survivors came with the departing member. Their returning characters can span squads
 and count towards the new clan's cap even if it has since shrunk. Departed characters return too.
 **Engine** (#3193) Accept tags only characters actually admitted with the joining member's key ([save](formats/save.md#clans)).
-The leave picker defaults to those characters even after squad changes or delegation. Only that member may take, trade or dismiss them.
+The leave picker defaults to those characters even after squad changes or delegation. Only that member may take, trade or dismiss them. The characters of a faction played by one member are tagged as that member's when a second one joins (#3455); those in a squad the owner lets one other member alone control count as given to that member.
 Characters left behind on a split become shared again.
 Except for a member reclaiming their own characters, founding, leaving and accepting never take a character another played seat of the faction has selected (a remote seat not away; seat 0 unless the world is a
 server's): it stays with that player, and the seat's faction is told so (in coop every seat selects from the one squad).
@@ -1477,17 +1511,18 @@ Mutual war, both UI styles) or at each world a server starts by `--mutual-war` (
   start and target choice (melee, ranged, turrets, defence; before the mods' filters), and a player order waits blocked with "You are not at war with
   {1}." (`OrderQueue.CanRun`) when it attacks, shoots, knocks out, loots, kidnaps or snatches the other's character, cages it (the carried body), or
   loots, picks, cuts, brute-forces or bashes the other's container or door (owner of the fixture or site; torture racks/peelers may still be picked, cut or brute-forced), or feeds its corpse to a machine. Allies are
-  kept apart too. The way into the other's locked building plans no bash, cut or pick (`LockSystem.WayIn`). Picking a downed character up and healing it stay open; a stray bolt still hurts.
+  kept apart too. The way into the other's locked building plans no bash, cut or pick (`LockSystem.WayIn`). Healing stays open; a stray bolt still hurts.
 - **Get dropped** (`ReleaseCarriedCommand`, seat key 210): a seat of a character's faction has its carrier let go of it (`CarrySystem.LetGo`) when
-  the carrier is of a human faction the option keeps from it. UI: the carrier faction's war and peace lines list each such character with Get dropped.
+  carried after an accepted pick-up offer (`CarriedByConsent`), by a permanent ally or coalition mate (`IsTacticalAlly`), or under mutual war by a human faction not at war with it. UI: shown as a HUD banner (Meitou `HudBanners`, Faithful `CarryOfferBanner`, stacked clear of other banners) and on the carried character's right-click menu.
 
 #### Coalitions and N-to-N wars
 
 **Engine** (not in the original). Code: `src/Meitou.Data/Gameplay/AccessTier.cs`, `FactionRelations.cs`, `src/Meitou.Simulation/Factions/Coalition.cs`, `CoalitionRegistry.cs`, `CoalitionCommands.cs`, `CoalitionHooks.cs`, `ActiveWar.cs`, `WarRegistry.cs`, `WarCommands.cs`.
 
-- **Coalitions** (`CoalitionRegistry`): temporary tactical groupings of human factions in `FreeClans` mode, separate from permanent `FactionTreaty.Allied` treaties and without merging bases, inventories, or squad ownership. No default faction cap (`--max-coalition-factions`, default `0` = unlimited) and no leave cooldown. The lead's diplomacy row shows a pending invitation as Invited - withdraw invite, which withdraws it (`CoalitionWithdrawInviteCommand`, `SeatView.CoalitionInvitesSent`). A faction belongs to at most one coalition, cannot invite or join a coalition containing a war enemy, and must leave its coalition before declaring war on or joining a war against a coalition mate. `FactionRelations` overlays active coalition pairs via `IsCoalitionMate` / `IsTacticalAlly` (war `-100` takes precedence over ally/coalition `+100`), sharing combat targeting, defence, medic/rescue AI (downed tactical allies can be picked up immediately without a carry offer), `ChatChannel.Coalition` chat, live world map pips, and in-game tactical pings (`TacticalPingCommand`: `Rally`, `Target`, `Defend`, `Medic`, 15 s TTL, rate-limited per player). Persisted in `clans.json` and covered by `ICoalitionObserver` / `IWarObserver` mod hooks.
+- **Coalitions** (`CoalitionRegistry`): temporary tactical groupings of human factions in `FreeClans` mode, separate from permanent `FactionTreaty.Allied` treaties and without merging bases, inventories, or squad ownership. No default faction cap (`--max-coalition-factions`, default `0` = unlimited) and no leave cooldown. The lead's diplomacy row shows a pending invitation as Invited - withdraw invite, which withdraws it (`CoalitionWithdrawInviteCommand`, `SeatView.CoalitionInvitesSent`). A faction belongs to at most one coalition, cannot invite or join a coalition containing a war enemy, and must leave its coalition before declaring war on or joining a war against a coalition mate. `FactionRelations` overlays active coalition pairs via `IsCoalitionMate` / `IsTacticalAlly` (war `-100` takes precedence over ally/coalition `+100`), sharing combat targeting, defence, medic AI, manual direct pick-up of downed tactical allies without a carry offer (the automatic rescue job never picks up another human faction's character), `ChatChannel.Coalition` chat, live world map pips, and in-game tactical pings (`TacticalPingCommand`: `Rally`, `Target`, `Defend`, `Medic`, 15 s TTL, rate-limited per player). Persisted in `clans.json` and covered by `ICoalitionObserver` / `IWarObserver` mod hooks.
 - **N-to-N wars** (`WarRegistry`): first-class multi-faction wars with two belligerent sides (`SideA` attackers, `SideB` defenders), each led by a war leader, tracking per-faction casualties. Declaring war (`WarDeclareBlocCommand`) pulls all permanent allies and coalition mates of both the attacker and defender by default (excluding mutual allies of both sides). Under `MutualWar`, war starts as a `WarProposal` until the defending war leader accepts (with optional side opt-outs); without `MutualWar`, it begins immediately. Mid-war reinforcements (`WarRequestJoinCommand` / `WarRespondJoinCommand`) require approval from both war leaders by default (or only the joined side's leader with `--war-open-reinforcements`). Peace can be ended via **Bloc peace** (between the two war leaders) or **Separate peace** (a non-leader faction exiting against the opposing war leader). `WarRegistry.SyncTreaties` derives pairwise `FactionTreaty.War` edges; old saves with raw war treaties migrate cleanly on load.
-- **Four-tier access** (`AccessTier`: `Private`, `Ally`, `Coalition`, `Public`): controls building entry (`BuildSite.EntryAccess`, `FixtureRegistry` door access), storage/crafting/workbench usage (`BuildSite.UseAccess`), shop counter trading & market visibility (`BuildSite.TradeAccess`, separate from `UseAccess` so public counters remain safe from inventory looting), outpost trade visibility (`OutpostTradeVisibility.Coalition` / `Private`), autonomous storage hauling (`HaulReach.Coalition`), and custom map pins (`MapPinScope.Coalition`). `Coalition` grants access to both permanent allies and coalition mates (`FactionRelations.IsTacticalAlly`).
+- **Four-tier access** (`AccessTier`: `Private`, `Ally`, `Coalition`, `Public`): controls building entry (`BuildSite.EntryAccess`, `FixtureRegistry` door access), storage/crafting/workbench usage (`BuildSite.UseAccess`), shop counter trading & market visibility (`BuildSite.TradeAccess`, separate from `UseAccess` so public counters remain safe from inventory looting), outpost trade visibility (`OutpostTradeVisibility.Coalition` / `Private`), autonomous storage hauling (`HaulReach.Coalition`), and custom map pins (`MapPinScope.Coalition`). `Coalition` grants access to both permanent allies and coalition mates (`FactionRelations.IsTacticalAlly`). Permanent allies and coalition mates can also repair each other's gates, doors and buildings (`PlayerRoster.MayRepair`, `DiplomacySection.CanRepair`, and `ConstructionSystem.EngineerPick`).
+- **Outpost ally building** (`OutpostBuildAccess`: `Off` default, `Ally`, `Coalition`; `PlayerTown.AllyBuildAccess`, `SetTownAllyBuildAccess`, saved under `meitou ally build access`, reset to `Off` on property transfer): a per-outpost multiplayer setting on the town panel (both Meitou and Faithful UIs in `FreeClans` mode). When enabled and the outpost's owner is not offline-frozen (`PlayerRoster.MayBuildInTown`), permitted permanent allies or coalition mates may place exterior buildings inside the outpost's radius (`PlacementTown.AllyAllowed`) and interior furniture or snap-node attachments inside/on buildings owned by the outpost's owner (`DiplomacySection.CanBuildInOutpost`, `CanBuildInSite`); placed structures belong to the outpost owner and join the outpost (reassessed normally, and the ally's Engineer job picks up unfinished sites there too). The exterior buffer zone outside the outpost's radius stays blocked so allies do not create overlapping outposts or accidentally donate nearby bases.
 
 #### Boss loot claim
 
@@ -1529,7 +1564,10 @@ fails the start. A point is in the zone when its zone cell's group is (`WeatherA
   every squad, and seat 0 every squad as the world's own. `PlayerSeat.MayOrder` (orders, talk, trade, inventory, jobs, the command gate) and selection
   take only characters of squads the seat's player may control; the squad commands (rename, shape, delete, move a member, reorder, make active, dismiss)
   refuse a squad they may not control with a message; a seat's active squad is one it controls. Losing control drops the squad from that seat's selection.
-  A player who leaves keeps their place on the lists, so they control what they did when they come back. Lists of removed squads are dropped.
+  A player who leaves keeps their place on the lists, so they control what they did when they come back, without keeping the squad unattended while they are
+  no longer in the faction. Unseated offline members on a squad's list are counted in `SquadView.OfflineControllers` and removed together with
+  `SquadControlCommand(squad, SquadControlCommand.OfflineMembers, false)`. Changing squad control, ownership or membership returns newly attended departed
+  characters immediately. Lists of removed squads are dropped.
 - **Saved and hashed.** Owners and leaders are in the clans' sidecar's `roles` and a squad's list on its PLATOON record ([save](formats/save.md#clans)); the
   state hash adds a faction's roles only when they say more than a single player's game (the host's seat owning the first faction, no leader, no list).
 - **UI, both styles.** The Clan tab lists the faction's players with their role, the owner seeing Promote and Demote
@@ -1537,8 +1575,9 @@ fails the start. A point is in the zone when its zone cell's group is (`WeatherA
   leave picker (`ClanLeavePanel`) with an optional new clan name on the left and controllable squads and characters on the right (pre-picking squads
   delegated to the viewer, falling back to selected characters; characters selected by another present player are shown as in use; at most a squad's
   size, one staying behind); Found clan is merged into Leave faction and hidden when solo.
-  For the owner, each squad of the Meitou Squads tab has a strip of ticks, one per other player (`OverviewSquadsTab`), and each faithful squad box a CONTROL
-  button opening that list (`SquadControlList`); a squad the viewer may not control has its Select button off.
+  For the owner, each squad of the Meitou Squads tab has a strip of ticks, one per other player plus an `Offline ({1})` tick when unseated members are on its
+  list (`OverviewSquadsTab`), and each faithful squad box a CONTROL button opening that list (`SquadControlList`); a squad the viewer may not control has its
+  Select button off.
 
 #### Multiplayer trade
 
@@ -1551,18 +1590,25 @@ without cancelling the deal so the notification widget can reopen it. The left
 column sets offered cats and groups available characters, main-inventory items (one unit per click) and owned town houses or outposts;
 the right column lists what each faction gives with readiness status, inline Remove buttons and pinned Decline / Accept controls. Clicking
 Accept toggles readiness; each change clears both approvals. Acceptance checks both leaders, balances, property fingerprints, faction
-limits, ownership and space on a selected character who stays with the recipient. In both columns, and in a counter's rows naming a stocked or
+limits and ownership. Both offers leave inventory before placement, so a backpack being traded away cannot receive goods.
+Each stack goes to the first eligible character in range with room (selection, active squad, then faction), excluding outgoing members.
+If any stack fails, both inventories are restored before money, members or property change hands.
+In both columns, and in a counter's rows naming a stocked or
 sellable item, an item is named with its grade (`ShopQuality.LabelWithGrade`: `Katana [Edge]`) and its row shows the item's full tooltip, the one
 its inventory cell shows (`ExchangeRow.Item`, `ExchangeTerm.Item`), in both UI styles.
 
-Select a completed indoor Shop Counter to trade; its panel offers Trade only while the world has two or more human factions (a host alone on a
-save, or a shared co-op game, has one). The faction owner enables it and sets per-item prices and buy limits from sample
+Select or right-click a completed indoor Shop Counter to trade (hovering shows the `talk` pointer with or without a selection, quick right-click
+opens its trade menu, and holding right-click still offers `Trade`, `Inventory`, and own `Dismantle`); its panel and right-click trade apply only
+while the world has two or more human factions (a host alone on a
+save, or a shared co-op game, has one). The faction's owner and leaders enable it and set per-item prices and buy limits from sample
 goods in the counter or selected inventories; active sale prices and buy orders are listed in the right column with Clear / Remove
 actions. Zero stops a listing. Customers within 20 units buy or sell one unit per click, including at closed outposts: the first selected
 character with an open inventory within 20 units of the counter that holds the item (selling) or has room for it (buying) trades. A click that
 trades nothing posts the customer's faction a message saying why (`Counter.Terms`, `Counter.Hand`, `Exchange.Apply`): the shop is closed; the
 offer is no longer open (the menu, price or order changed since it was shown, the counter sold out, or no one in reach holds the item); the
-buyer or shopkeeper can't afford it; no character selected; it is too far away; or no room. The counter holds stock and deliveries. The faction treasury pays and receives cats. Orders and offers last for the current world session.
+buyer or shopkeeper can't afford it; no character selected; it is too far away; or no room. The counter holds stock and deliveries. The faction treasury pays and receives cats.
+The counter's Trade switch, prices and buy orders are saved with the game (`Exchange.Snapshot`, `counters` of the
+[house market sidecar](formats/save.md#house-market)) and end when its building changes hands; barter offers last for the current world session.
 [Server option](launch-options.md) `--no-player-shops` disables counter transactions between players. The trade window of a counter is titled
 with its shop's name (`PlayerShops.NameOf`): the building's custom name, which its owner sets with the building panel's Rename, else its name.
 
@@ -1831,25 +1877,58 @@ the window is open.
 ### Lua in the tick
 
 **Engine** (Meitou only): the KenshiLua mods run in the world's tick, not the host's frame. `LuaSimulationStep` adds `LuaTickSystem` at the
-end of every world's systems (owner `kenshilua`, isolated as a mod's system; `GameMods.WorldExtensions`). Its schedule phase (serial, ticks
-only) reads the world into the bridge (hours, cats, the scan, the camera), runs the scripts one step of the tick's game seconds (1/30) with
-the combat hits recorded since the last step, and turns what they queued into [script commands](#script-commands) for the next tick. The
-interface's keys and clicks on the mods' buttons are `LuaUiCommand`s (`LuaKeyDown`, `LuaHudClick`; `IPausedCommand`), handed to the scripts
-in the inputs phase of a tick or of the paused step, their actions turned into commands at once. One lock holds every call into the
-scripts, so they never run on two threads (the tick may run on the tick-ahead thread). Each frame the host hands the bridge what it shows:
-the view size, the camera, the selection and the held keys (`input.isKeyDown` reads that snapshot). While paused the scripts get only the
+end of every world's systems (owner `kenshilua`, isolated as a mod's system, `GameMods.WorldExtensions`). Its serial inputs phase reads the
+world into the bridge (hours, cats, scan, camera) before dispatching `LuaUiCommand`s (`LuaKeyDown`, `LuaHudClick`). On a tick it then steps
+the scripts by 1/30 game second with the combat hits recorded since the last step. Between ticks (`World.ApplyingPausedInputs`) it only
+dispatches the interface commands. Both paths drain deferred writes into [script commands](#script-commands) after the world took its due
+commands. One lock guards all script calls and the drain, including on the tick-ahead thread. Each frame the host hands the bridge the
+view size, camera, selection, pointer and held keys (`input.isKeyDown` reads that snapshot). The mods start, step, get keys and are listed in
+`getGameWorld().activeMods` in load order (`mods.cfg`), as KenshiLua goes through the game's active mods. While paused the scripts get only the
 interface's keys and clicks: their frame events, coroutines and HUD updates wait for the next tick. **Verified** by `LuaTickTests` (one step a
 tick, a change applied the next tick, a key handed over in the paused step without a step). **Observed** (2026-12-09, Linux, `--no-gpu
 --new-game`, a scratch Lua mod alone in `--mods-cfg`): its step count equalled the world's tick (607 at tick 607), stood still while paused,
 and `step 60` moved it by exactly 60.
 
+### Lua save data
+
+**Engine** (Meitou only): what a KenshiLua mod writes into the GameData of its serialise handlers is kept in the save
+([format](formats/save.md#mod-data)) and handed to its load handlers when that save is loaded (`LuaSimulationStep.CaptureGameData`,
+`RestoreGameData`; `KenshiLuaHost`). KenshiLua runs these handlers after the original's own function (its public source,
+`Hooks_PlayerInterface.cpp`; `onPlayerSerialise` and `onPlayerLoadFromSerialise` are other names of the same two events):
+
+- `PlayerInterface::serialise`, called by `SaveManager::saveGame` (`FUN_140375360`) alone (**Verified**: one call of `FUN_1407f3e60`): at every
+  save here too, the quicksave, the autosave and a report's included, between ticks. The GameData is new and empty at each save, as the original
+  makes the record new, so a mod writes all it wants kept every time.
+- `PlayerInterface::loadFromSerialise`, called by `SaveManager::loadGame` (`FUN_140373f00`) alone (**Verified**: one call of `FUN_1407f3fb0`): at
+  every load here, once the loaded world is the session's and before its first tick, with an empty GameData when the save holds none of the mod's.
+  A new game and an import do not run it, so there a script goes on with what it holds, as with KenshiLua.
+
+Engine choices, not in KenshiLua: a script that starts (at the game's start and at a hot reload) also gets the load event, with an empty GameData or
+what its serialise handlers gave right before the reload; and each mod has a GameData of its own, where the original hands all of them its own CAMERA
+record, so a mod sees neither the game's fields nor another mod's. A mod whose handlers run out of the instruction budget, or write more than 256 KB,
+keeps the last data it had in that world, with a log line; so does a mod the budget stopped earlier. A handler that throws is only logged, and what
+it wrote before the error is what the save gets, as in KenshiLua (its `EventSystem.cpp`), so a mod that fails before writing saves nothing.
+
+The GameData has KenshiLua's typed maps `sdata`, `idata`, `fdata`, `bdata` and `vecdata` (text keys, a value read as the map's type, nil removes,
+`has`, `remove`, `clear`, `size`, `toTable`, `#`, `pairs`) with `add` and `addString`; its other fields and its lists are not there. Numbers keep
+Lua's precision (KenshiLua's `idata` and `fdata` are 32-bit). `getString`, `setString`, `getNumber`, `setNumber`, `getBool`, `setBool`, `has` and
+`toTable` are Meitou's own and keep their values apart from the maps, under text keys as well (5 and `"5"` are one key).
+
 ### Script commands
 
-**Engine** (Meitou only): what a KenshiLua mod changes in the world (`item.give`, `item.remove`, `medical.amputate`, `medical.set_blood`,
-`medical.add_fed`, `medical.set_part`, `appearance.apply`, `char.set_race`, `stat.set`) reaches it as `Scripting.ScriptCommand`s (`ScriptGiveItems`,
-`ScriptRemoveItems`, `ScriptAmputate`, `ScriptSetBlood`, `ScriptAddFed`, `ScriptSetPartHealth`, `ScriptSetAppearance`, `ScriptSetRace`,
-`ScriptSetStat`), queued by `LuaActionApplier` from the scripts' step ([Lua in the tick](#lua-in-the-tick)) and applied by `PlayerSystem` in the next
-tick's inputs phase, and while paused with the interface's commands; the door actions queue `ToggleDoorsOrder` / `ToggleDoorLocksOrder`.
+**Engine** (Meitou only). `ScriptSpawnCharacter` runs synchronously during Lua inputs before grid and partition construction, spending one
+action. The returned object's `handle:getCharacter()` resolves the real slot and generation immediately, even beyond the 512-character scan.
+A failed spawn returns nil. The squad must match the faction. An explicit player squad bypasses size caps. With no squad, the local player uses
+the active squad or a new one when full, NPCs the last loaded squad of their faction or a new blank squad. A saved NPC platoon needs its
+whole retained roster present so `AdoptSaved` can keep the extra member across saves and unloads. All paths check the template, walkability,
+unique claims and finite coordinates and age. The population places the member on the ground at X/Z. An eligible home sets the first home of
+the player faction or NPC squad. `ScriptRename` shares the editor's trim and length limits. `ScriptSetKnockoutTimer` replaces the medical timer
+in seconds, including shorter durations and zero, leaving consciousness to the medical update.
+
+**Engine** (Meitou only). `LuaActionApplier` queues deferred changes as `Scripting.ScriptCommand`s after the [scripts' step](#lua-in-the-tick).
+These include name and timer changes, `ScriptGiveItems`, `ScriptRemoveItems`, `ScriptAmputate`, `ScriptSetBlood`, `ScriptAddFed`,
+`ScriptSetPartHealth`, `ScriptSetAppearance`, `ScriptSetRace` and `ScriptSetStat`. `PlayerSystem` applies them in the next tick's inputs phase
+or while paused with the interface's commands. Door actions queue `ToggleDoorsOrder` / `ToggleDoorLocksOrder`.
 `ScriptCommandRules` holds the bounds whoever sends one: at most 20 items given (grade 0 to 100; made by the session's item factory, into the main
 grid unless it is closed as a live animal's, then the backpack, stopping at the first that does not fit) and 50 removed, blood -200..200, a fed step
 of -10..10 kept within 0..100, limbs 0 to 3 (left arm, right arm, left leg, right leg, matched in the parts' string ids), stats 0..1000 (through
@@ -2041,17 +2120,17 @@ window closes.
 block/dodge, armour and per-part damage, stun/KO/death, combat XP. Read previous combat state;
 ordered effects apply hits. `TickMedical=false` with BodySystem, `SelfApproach=false` with pursuit.
 A fighter faces its target only while it has no pursuit path; on one, movement steers (facing the target each tick
-undid the turn to a waypoint over 90° off the line to it, and the walker froze).
+undid the turn to a waypoint over 90° off the line to it, and the walker froze), and outside a swing, a defence and a stumble, in which only
+`CombatSystem.FaceTechnique` turns it ([combat.md](game/combat.md#facing-and-movement-in-a-swing)).
 Original formulas, constants and unresolved technique terms: [combat.md](game/combat.md).
 Hits, pauses and initiative follow combat.md "Hit reactions" / "Pacing"; the combat system picks the stumble
 clip (through the animation system's chooser) and holds the fighter for its length. No wait before the first swing, a swing with nobody in its attack zone waits 0.5 s and the loser of the
 initiative roll 0.5 s; each blow (its packet times the hit's `power`) resolves against everyone in its attack zone, slaves in the original's case (`CombatSystem.Strike`, combat.md "Attack zone"; doors and walls are hit only by `LockSystem`'s bashing/smashing). Fighters in their footwork face their target and side-step
 ([animation](animation.md#side-steps)). Engine choices: the initiative roll is drawn per pair and tick so both
 sides agree; a target that would not swing back (stumbling, defending, not fighting, or in
-Block) is simply attacked; one that lost the roll to a fighter becomes its target; a defence that starts late
-joins its clip partway so the passed roll counts when "Late dodges and blocks" is on (Advanced setting, a balance
-change: off by default and in both presets);
-the attack technique, attack slots, the 5-fighter engaged list and circling follow combat.md "Attack technique choice" /
+Block) is simply attacked; one that lost the roll to a fighter becomes its target.
+A defence starts on the tick it is chosen and can miss the block or dodge window even after a successful roll.
+The attack technique, attack slots, the 5-fighter engaged list and circling follow combat.md "Attack technique choice" /
 "Attack slots and circling" with the engine readings listed there (Advanced setting "Attackers per target", 1-5: Faithful 1, the
 CONSTANTS value and the default; Meitou 3); the block break-out ignores the 10% lower bound; only a heavy bolt staggers.
 Close in, fighters move by the original's force-based fight steering (combat.md "Fight steering"), not paths; from afar or without a clear line they walk paths to their technique reach (`CombatTuning.StandGap`). A landed or
@@ -2142,7 +2221,10 @@ every landed melee blow and bolt, the cagings of the player, the police and kidn
 any two factions, weighted by the victim's `faction importance` and the town it stands in (`PopulationData.TownAt`, its squad's
 `Town`). The striker's rating is its goal's intended aggression (`TaskAggression.OfGoal`: the started order's row for an order-owned task such as 240 arrest, the mind's goal for a goal duty such as 204 or a fight its AI started, else the fight's row, a defence 0). Engine choices: a death is credited only at the killing blow (a later
 bleed-out has no killer); first-aid gratitude on every bandaging update. The attack order and looting change no relation. A
-witness that regards the culprit as friendly (slot 126, squad tags included) and cares about the victim takes 20 off once: its squad drops TEMP_ALLY on the culprit and tags it TEMP_ENEMY, so it no longer regards it as friendly (`CrimeSystem.Betrayed`; **Verified**, the witness function `FUN_140854d10`'s ally branch, tags 3 and 4 before the relation call). Testing the faction relation alone, every witness took 20 off every sweep and a town's allies went to war with it within seconds (#948). Wars:
+witness that regards the culprit as friendly (slot 126, squad tags included) and cares about the victim takes 20 off once: its squad drops TEMP_ALLY on the culprit and tags it TEMP_ENEMY, so it no longer regards it as friendly (`CrimeSystem.Betrayed`; **Verified**, the witness function `FUN_140854d10`'s ally branch, tags 3 and 4 before the relation call). When the
+culprit is of the faction the witness's squad is under contract to, the loss is left out: a hired squad's or a base defence's member says event 31
+at the culprit and the contract ends on the squad's next update (package slot +0x40, `FUN_140289620`, **Verified**; `Blackboard.EmployerTurned`).
+Testing the faction relation alone, every witness took 20 off every sweep and a town's allies went to war with it within seconds (#948). Wars:
 `PlayerRelations.DeclareWar` / `EndWar` (one direction, the speaker's table; the war flag is not saved). Campaigns and diplomats in the aggro
 (`AggroSystem.Regards`, `FinderDrops`, `LeaveAlone`; [ai-tasks](game/ai-tasks.md#combat-goals)): an enemy Diplomat is tagged NEUTRAL by a player-side looker, and by
 others inside its faction's `biomes`; 16 skips members of a campaign in phase 0 and of a unique platoon; every scored target choice (the fight's, the finders', the
@@ -2157,7 +2239,7 @@ looting. Carried bodies follow the carrier and affect load. A lift or loot walks
 the nearest floor point within 12 round it, asked at the body's height and then lower) and reaches it within 14 on that floor; a walk to a loose item (a pick-up, the walk-only order on another faction's item, a builder's fetch) goes to the floor it lies on or over, the highest floor point at most 10 above and 30 below it (`MovementSystem.ItemApproach`: a top-shelf item 22.7 over its floor and 20.3 under the next level is reached from its own floor, #2802); a body or item on a counter, table or shelf, over the hole its furniture
 cuts in the floor, is reached from the floor beside it, not from the storey above (engine choice). The player's Pick Up also lifts an awake own character that carries no one (`CarrySystem.CanBeLifted(World, …)`);
 a Pick Up (Ctrl + right click) on a prisoner in a locked cage lifts no one and posts "The cage is locked." (engine choice; the original's menu offers no pick-up then);
-lifted by a friendly carrier it leaves its fight and task and rides (`CharacterCold.CarriedAwake`) until put down. **Pick-up offers** (**Engine**, multiplayer): right-clicking another human faction's non-down, non-hostile, uncaged character that neither carries nor is carried offers "Offer to Pick Up" (`OfferPickUpCommand`, wire key 248; "Cancel Pick Up Offer" while open), opening a `CarryOffer` (`PlayerRoster.CarryOffers`, runtime only, 120 game s, max 8 per target faction, published in `SeatView.CarryOffers`). The target's faction sees a HUD offer banner (Meitou `HudBanners`, Faithful `CarryOfferBanner`) with Accept (`AcceptPickUpOfferCommand`, 249) and Decline (`DeclinePickUpOfferCommand`, 250). Accepting orders the offering carrier to pick up the target awake without snatching and sets `CharacterCold.CarriedByConsent` (`CharacterSnapshot.CarriedByConsent`, protocol 61): put-down does not knock the character out, and the carried player may release itself at any time with Get dropped (`ReleaseCarriedCommand`, on its right-click menu and the Faction tab). A body carried awake (lifted so, or come round on the
+lifted by a friendly carrier it leaves its fight and task and rides (`CharacterCold.CarriedAwake`) until put down. **Pick-up offers** (**Engine**, multiplayer): picking up another human faction's living character (standing or downed) requires an accepted pick-up offer (`CarrySystem.NeedsConsent`), except that downed characters may be picked up directly by permanent allies, coalition mates (`IsTacticalAlly`), hostile/at-war factions, or inside the PvP zone (automatic rescue AI never picks up another human faction's characters). Right-clicking another human faction's eligible non-hostile, uncaged character that neither carries nor is carried offers "Offer to Pick Up" (`OfferPickUpCommand`, wire key 248; "Cancel Pick Up Offer" while open; Ctrl + right click on a downed neutral clan member also sends an offer), opening a `CarryOffer` (`PlayerRoster.CarryOffers`, runtime only, 120 game s, max 8 per target faction, published in `SeatView.CarryOffers`). The target's faction sees a HUD offer banner (Meitou `HudBanners`, Faithful `CarryOfferBanner`) with Accept (`AcceptPickUpOfferCommand`, 249) and Decline (`DeclinePickUpOfferCommand`, 250). Accepting orders the offering carrier to pick up the target without snatching and sets `CharacterCold.CarriedByConsent` (`CharacterSnapshot.CarriedByConsent`, protocol 61): put-down does not knock the character out, and the carried player sees a stacked HUD "Being carried" banner (and right-click option) with Get dropped (`ReleaseCarriedCommand`) to release itself at any time. A body carried awake (lifted so, or come round on the
 shoulder) neither fights nor treats anyone, itself included (engine choices; `FirstAidSystem.FindPatient` / `FindSplint` skip a carried medic); a body lifted down that comes
 round rides on until the player puts it down, or an NPC carrier's goals do (169 Putting down, or one that needs empty hands). Loot can raise witnessed theft and
 stolen ownership marks. [carry-loot.md](game/carry-loot.md). Loot window (engine choice):
@@ -2278,7 +2360,13 @@ when the host passes `CharacterRigs` (the game does; tests and goldens do not). 
   (a replica runs the articulated ragdoll, [replication](replication.md#ragdolls-on-a-replica)). The proxy starts at the animated pose's root with the blow's
   velocity (`RagdollSystem.BlowOf`, a moving box's strike, a saved ragdoll's root, a `Launch`; the get-up is `RagdollSystem.StandUp`, the same as the articulated
   body's) and each tick has: gravity; walls (`SolidHits.BuildingHit`, 0.2 of the flat speed rebounds); the floor under it (terrain, a building's floor by a ray, a
-  carrier's deck by `MovingObstacles.DeckUnder`) at the rest height of the root over it, climbing at most 4 units a tick; a touchdown keeping 0.45 of the flat speed
+  carrier's deck by `MovingObstacles.DeckUnder`) at the rest height of the root over it, climbing at most 4 units a step (a tick longer than the physics' 0.04 s, as under Slowshift, is made of several steps; indoors never the
+  terrain, the articulated bodies' [collision group](game/ragdolls.md#collision-groups): a root with no floor within the ray's 24 units falls on;
+  the ray starts no lower than the step did, so a fast fall does not pass a floor. Terrain in the hollow
+  between a building's foundation and its lowest floor (the Bughouse, the Outpost s-V), where nobody stands, holds no root either.
+  A root that falls out of the room under the terrain is put on it and frozen at once, an engine choice: the original does so only
+  [more than 200 below](game/ragdolls.md#sleep-and-limits), but outdoors the terrain is a point's floor however far under it the point is, and one
+  put on it and left to move would be back in the room and fall again); a touchdown keeping 0.45 of the flat speed
   and a bounce of 0.15 of a fall faster than 20 units/s; the ground's `SlideDrag`; a slide down a slope steeper than 2 (rise over run: the articulated bodies'
   contact friction holds them on any ground below about 60 degrees); in water buoyancy and drag for a swimmer (`Afloat`). It freezes once landed and still at 2.15 s
   of age (at the latest `FreezeEarliest` + 5 s), a body on a deck by `SettlesOnDeck`, and an unloaded zone freezes and thaws it as the articulated ones. A frozen proxy rides
@@ -2355,7 +2443,9 @@ Hub bar's Ninja Guards "Thief!" with DA 6 (#1251, **Observed** with the probe on
 
 `Locks/`: `World.Fixtures` (`FixtureRegistry`) holds every door, `has lock` container, cage (function 8, pole/peeler
 `Restrains`) and bed of a town (a destroyed building: no doors or own lock, `TownBuilding.Destroyed`), registered once when the population first spawns the town (`RegisterSite`), kept on
-unload, hashed only once non-empty. Facts: [locks](game/locks.md), [economy 11.5/11.7](game/economy.md#115-bail-and-sentence).
+unload, hashed only once non-empty. A town in which a loaded save gives a human faction a house is registered as soon as that house's zone is
+active (`PopulationSystem.RegisterHumanHouses`, engine choice, #3409): the town itself waits for its own zone and the navmesh of all its zones,
+and until a rebuilt house has its site it is drawn as the level's ruin, with the furniture placed in it standing free. Facts: [locks](game/locks.md), [economy 11.5/11.7](game/economy.md#115-bail-and-sentence).
 - **Player orders on locks and cages** (`LockSystem.Force.cs`, `LockSystem.Cages.cs`; [locks](game/locks.md#player-orders-on-locks)): `ForceLockOrder` (Use Tools / Use Strength / Smash), `SetFreeOrder`, `GetInCageOrder`, `PutInCageOrder.Cage`,
   `PickLockOrder.Cage`; cages are published as `WorldSnapshot.Cages` and a prisoner's `PrisonView` names its cage and owner. Per-character state `ForcingLock`, `BashOrdered`, `Freeing`, `EnteringCage` is hashed only while set.
 - **Ids** (engine): a building's own lock = its instance id; door i `<inst>#i`; interior item `<inst>/<layout index>`
@@ -2596,7 +2686,9 @@ which an order's hold refuses. The chain's rows and states are in [AI tasks](gam
   provenance: the fight (4 or 262, deferred to the next tick; combat then takes the guard, `DutyEnd.Taken`), the strip (181, `ArrestSystem.Strip`) or the lift (68); a strip walk that ends short of the target or a lift with no path to it is a lost walk on the target. Each ends the act-out (`Done`), as the original's plan ends at row 203, which does not act: the chooser plans
   afresh, and a lifted target is 129 (carried by another faction), so the carrier's own goals (112 / 281) cage it. A body that leaves the shoulder before a
   cage ends 129, and the next score finds it again (uncarried, down, a bounty: `FUN_14099bfc0`): with 7 and 118 holding the new plan is the lift, so the guard
-  lifts it again as a fresh 204 (**Verified**, `FUN_14059a380`, `FUN_14099bfc0`). A target another act-out or an ordered arrest works is refused. In
+  lifts it again as a fresh 204 (**Verified**, `FUN_14059a380`, `FUN_14099bfc0`). A guard who weighs none of 112, 281, 224 and 274 (only a mod's package: every base package with 204 has 112)
+  would so lift and put down the same body without end. Engine choice (#3443, under **Guards stop passing bodies**): row 68's desire is then 0 (`TownGoals.NowhereToTake`), so he
+  still fights and strips the target and leaves it lying for a guard who cages it; 273's and 223's lift the same. A target another act-out or an ordered arrest works is refused. In
   `Gate guard  -turrets -arrests` 149 Man the turrets (weight 1.2, desire 1 idle within 1500 of a free turret, 0.3 farther) beats 204's 1.0, so only members with no free
   turret in reach arrest (**Verified**, `FUN_140598080`, `FUN_1408ccc70`, `gamedata_base.txt`). Picks and act-outs are hashed only while any exist.
 - **Bounty desk** (dialogue, [economy 11.4](game/economy.md#114-claiming)): `DA_PAY_BOUNTY` (`ArrestSystem.PayBounty`) pays the carried body's
@@ -2684,7 +2776,7 @@ Loading an older Meitou save with locked boot shackles in a disabled slot restor
   role, slave or race list holds it in the hour (`AiSystem.WeighsGoal`: an AI squad's running package, a campaign platoon's phase package: the cannibal raid's assault and
   retreat; no race or faction list holds it); a squadless character never kidnaps. Mods can hand it to town law: Dialogue.mod's package `patrol town 24hr + capture`, run by
   QuestsForQuesters' Samurai Investigator squad, has police kidnap neutral player characters from bar beds (**Observed**, #1471's save).
-- **Desire** (**Verified**): 254 and 132 are 0 while the member carries or two squad mates do; 254 in its squad's home town is 0 while its running package's mission town is set elsewhere
+- **Desire** (**Verified**): 254 and 132 are 0 while the member carries or two squad mates do; 254 with its squad's home town or nest as the member's status town is 0 while its running package's mission town is set elsewhere
   (`SquadTown.MissionTown`), else 1 with a free cage it may use (`HasCage`, the town candidates below) and 0 without; elsewhere 1. 68 is the lift desire
   (slot 59).
 - **Victim** (132's finder, the serial look every 15 ticks on the slot's turn; `IsVictim`): the nearest within sight (`RangeOf`, the rescue range) that is alive, down, of a carriable
@@ -2746,21 +2838,21 @@ Facts: [ai-tasks](game/ai-tasks.md) "Finders of the jobs", [carry-loot 3.2](game
   223's desire is AI slot 59 (`FUN_14059e1a0`, **Verified**): 0 while carrying, 1.0 for a character target, 0.5 for any other (`DAT_14167e8d8`); the scorer clears a fresh
   candidate's target, so a new 273 or 223 scores 0.5 and the one held 1.0. 273's (slot 60 `FUN_140597f20`, **Verified**) is that, 0 in a current town that is no Town (a nest:
   vfunc `0x268` null; the town builder `FUN_140581770` makes the cut-down class only for TOWN `type` 0, **Verified**), has no gates (`Town::hasGates`,
-  `TownExit.HasGates`: a building whose record has `is gateway`, gates and gateway walls alike, [condition 49](game/dialogue.md)) or has its walls locked up (Town slot 96, `LockSystem.TownLockedUp`) for a member of the player's faction. 138's is 1.0, 0 on Hold or while carrying (**Verified**).
+  `TownExit.HasGates`: a building whose record has `is gateway`, gates and gateway walls alike, [condition 49](game/dialogue.md)) or has its walls locked up (Town slot 96, `LockSystem.TownLockedUp`, a player town's `PlayerTownLockedUp`) for a member of the player's faction. 138's is 1.0, 0 on Hold or while carrying (**Verified**).
   - **273** (finder `FUN_14099c250`): in its home town, the town its occupation holds or a town of its faction (`Ownerships::isMyTown`), the nearest knocked-out character it
     senses within its sight in that town inside its walls (`amInsideTownWalls` > 0: its [gate code](game/pathfinding.md#gate-codes) is a walled region; where the codes are
     unknown, the built-up area: a placed town's radius, a player town's farthest building from its centre), not carried or caged (Meitou: nor in a bed; the original lifts a
     patient, issue 751), not of its faction or an ally.
   - **223** (finder `FUN_14099c110`): a knocked-out, carriable character inside the squad's home building (`SightMap.BuildingOf`), not carried, caged or in a bed, not friendly,
     sensed and within its sight.
-  - **138** (finder `CorpseDisposal.FindCorpse`): a dead non-robot body in a cage of its faction in reach, else the nearest dead uncarried body in sight. Engine choice (#2265): standalone 138 has desire 0 while the member has no usable free disposal and weighs no other carried-corpse goal (281, 224, 274), so it does not lift a corpse only to put it down again in a loop.
+  - **138** (finder `CorpseDisposal.FindCorpse`): a dead non-robot body in a cage of its faction in reach, else the nearest dead uncarried body in sight. The lift takes that cage corpse out (`CarrySystem.BeginPickUp` / `TownDutySystem.StartLift`; an own cage, locked too), so a corpse left in a cage or peeler does not pin the finder on a body the lift then refuses. Engine choice (#2265): standalone 138 has desire 0 while the member has no usable free disposal and weighs no other carried-corpse goal (281, 224, 274), so it does not lift a corpse only to put it down again in a loop.
   - An intruder is taken only once a lift clip starts or it is carried: every member whose finder gives it walks to it and the first in reach lifts it; the others' starts are
     refused. **Observed** for 223 (original 1.0.65, the #1024 save, thralls of `ash dome mob` in their home): three thralls on the body's level converged on it and one lifted it
     1.8 s after the load. A lift with no path to the body, or whose walk is given up blocked past the limit (`CarrySystem.LiftWalkFails`), is a lost walk on the body (ignored 20 s); the walk to it has
     no time limit, as `Task_LiftSomething` times only its clip (`FUN_140354ff0`, **Verified**).
 - **Carried body: 112 / 281, 274 / 224, 106, 137**, weighed by the chooser with every other goal (a higher tier first: an urgent 112 or a 224 before 274). Their desires are read
   in the look for the body carried then.
-  - **112** (a living body: list B `!99`) / **281** (any body), plan `[1, 108, goal]`: `CageDesire` (`FUN_1405a1140` with `FUN_1405a0f10`, **Verified**: 0.1 outside a town,
+  - **112** (a living body: list B `!99`) / **281** (any body), plan `[1, 108, goal]`: `CageDesire` (`FUN_1405a1140` with `FUN_1405a0f10`, **Verified**: 0.1 with no status town, a nest being one,
     0 while the running package's mission town is another (`SquadTown.MissionTown`: a plain package's is the home town), 0 for an animal, 1.4 police with a bounty-free slave or escapee, 0 friendly, 0.5 dead, 2.0 alive) times the cage finder's 1.0
     with a free cage (`FUN_1408d0d30`: the best free cage of its town candidates, an occupier's occupied town included, not one a squad mate's errand or arrest takes a body to). At the cage it is locked up with
     the usual put-in sentence (108 `Task_PutInSomething` sets none without a bounty, [economy 11.5](game/economy.md#115-bail-and-sentence); not `Kidnapped`, **Verified**
@@ -2798,7 +2890,9 @@ Facts: [ai-tasks](game/ai-tasks.md) "Finders of the jobs", [carry-loot 3.2](game
   empty stomach, so it wants food for part of every cycle: starving raiders occupying a town (`hostile occupy town`, `campaign victory occupy town` list 243) take food from its
   storages and eat it (**Verified**, `FUN_140597d30`, `FUN_1405c9d90`, the free food `FUN_1407ee2d0`, `gamedata_base.txt`). The finder: the nearest store with food of
   the blackboard's target town, else the current one, else the 3 x 3 zone cells round it (a player town's complete storage, else an unlocked container); 244 takes one item, not while a sensed ally
-  fights (state 12). A player-faction character's store: [eating](game/character-stats.md#eating).
+  fights (state 12). A player-faction character's store: [eating](game/character-stats.md#eating). With Fixes
+  "Eat from a food store with a full bag" a hungry character's failed room test still starts the run when the store holds a meal, and the bite comes from the store
+  ([optional-fixes](optional-fixes.md#full-bags-cannot-eat-from-a-food-store)).
 - **131 Looting food** (plan `[1, 284, 131]`, desire 1.0): the same finder, not a container of its own faction (engine reading of the own-shop skip); 284 takes up to 10 units of
   the first record the store lists (`Task_EmptyMachine` with flag 1, `FUN_14033cd10`, **Verified**: one unit per pass while the store holds the record and there is room; the
   record is the first the store's inventory lists, food or not, **Verified** `FUN_140299990`). State 68 is state 66's evaluator (**Verified**,
@@ -3290,19 +3384,27 @@ crafting benches, generators and batteries. Facts: [production](game/buildings-p
   (`--nav`, 3,300 ticks): state hashes identical.
 - **Hauling** (`ProductionSystem.Hauling.cs`, `ProductionSettings.AutoHaul`, default on; facts in
   [buildings-production](game/buildings-production.md#hauling)). An operator at its machine first puts carried items
-  into empty input room. It takes a full output only when a storage will accept it (else the machine stays full and its job is skipped, as in the game; with "Workers carry what no storage takes", Meitou, `World.CarryUnstoredOutput`, on in the settings, it takes all of it that fits its inventory and works on, #2428, #2910) and
-  carries it to the nearest storage (function 2 or 13) that accepts it and has room, or machine of the finder's mask and another record whose input of it has room (its inputs get it), of the worker's faction (the player's too for one of its side, `FUN_14059acd0`, `StoresFor`, [storage pick](game/buildings-production.md#hauling)); or it fetches an empty input's item from the nearest storage holding it, else the nearest machine of another record whose output holds it (a well's water for a farm). A
+  into empty input room. It takes a full output only when a storage will accept it (else the machine stays full, its job is skipped and an order at it waits or ends, as in the game; with "Workers carry what no storage takes", Meitou, `World.CarryUnstoredOutput`, on in the settings, it takes all of it that fits its inventory and works on, but not at another faction's machine whose goods the Loot window would mark as stolen, #2428, #2910) and
+  carries it to the nearest storage (function 2 or 13) that accepts it and has room, or machine of the finder's mask and another record whose input of it has room (its inputs get it), of the worker's faction (the player's too for one of its side, `FUN_14059acd0`, `StoresFor`, [storage pick](game/buildings-production.md#hauling)); or it fetches an empty input's item (a "Hauling to" job's hauler also that of an input with room, [job lists](#job-lists)) from the nearest storage holding it, else the nearest machine of another record whose output holds it (a well's water for a farm). A
   storage accepts an item when `itemtype limit` matches and `limit inventory` (a function 2 storage's only) is empty or lists it; `stackable bonus
   mult` scales its stacks. The player's drops into a storage follow the same rule ("does not take").
   Excess fetched inputs stay with the operator. A fetch's source and a storage taking output are within squared distance 4.246733e7 (3D),
   the bound of the original's fill and per-item storage finders in the default ROAM_FAR mode (`FUN_14059d000`,
   `FUN_14059acd0`, [material delivery](game/buildings-production.md#material-delivery); they measure from the character): the source from the
   machine, the output's target from where the operator stands (a large mine's work spot is some 180 from its origin), a job's look from afar
-  from the machine (#963, #965, #1406). An operator's fetch takes the item it went for, up to the room this machine's inputs have for it (engine choice: the original's operator fetches nothing, [hauling](game/buildings-production.md#hauling)); an automatic machine's hauler takes what the town wants, the NPC fetch's take (`FillDemand`, [NPC town machines](game/buildings-production.md#npc-town-machines)), not what this machine's inputs have room for. Engine choices: ties by site id; the trip is not saved. The finders walk, in the registry's order, only the machines each can pick (`MachineRegistry.Stores` for a storage, `PutTargets` for the output's target, `Suppliers` for a fetch's producer; listed again at each change of the machine set). A crafting bench's output is its finished items: an operator
-  takes the first once the first craft's store is full and a storage takes it, and a full bench whose first item no storage takes is no work (the
-  job passes on); a "Hauling to" job fetches the first entry of the bench's list its storage takes, the instances themselves (quality and model
+  from the machine (#963, #965, #1406). An operator's fetch takes the item it went for, up to the room this machine's inputs have for it (engine choice: the original's operator fetches nothing, [hauling](game/buildings-production.md#hauling)); a "Hauling to" job's hauler takes what the town wants, the NPC fetch's take (`FillDemand`, [NPC town machines](game/buildings-production.md#npc-town-machines)), not what this machine's inputs have room for. Engine choices: ties by site id; the trip is not saved. The finders walk, in the registry's order, only the machines each can pick (`MachineRegistry.Stores` for a storage, `PutTargets` for the output's target, `Suppliers` for a fetch's producer; listed again at each change of the machine set). A crafting bench's output is its finished items: an operator
+  takes the first once the first craft's store is full and a storage takes it; with no storage it keeps the items in its inventory and works on, as the original's does, until one no longer fits (the
+  job then passes on, an order ends; [blocked output](game/buildings-production.md#blocked-output), #3292); a "Hauling to" job fetches the first entry of the bench's list its storage takes, the instances themselves (quality and model
   kept) (#762). Each take moves at most the target's count ([NPC town machines](game/buildings-production.md#npc-town-machines)), 5 for a storage (with Haulers carry full loads, Meitou, what the storage has room for). Carried output
-  goes only with a full output just taken, while the output stays full, or when an empty input needs fetching and the operator has no room for it: a stray unit otherwise sends no one on a trip (#388). Fetching an empty input (and a "Hauling to" source pick) requires room for a unit in the inventory or backpack, so a full-inventory worker unloads carried output first when a storage takes it and otherwise skips the job instead of looping empty-handed. A walker
+  goes only with a full output just taken, while the output stays full, or when an empty input needs fetching and the operator has no room for
+  it: a stray unit otherwise sends no one on a trip (#388).
+  A trip goes to the nearest target for the item just taken, else for the machine's current output (at a bench its first craft's item or its first
+  finished item) or a carried material the machine makes (engine choice: the original's finder takes any carried material and the bench's leftovers
+  too, [what starts a trip](game/buildings-production.md#hauling)); a repair kit or a weapon the operator was given starts none while the bench makes
+  something else (`ProductionSystem.OutputStorage`, #3291). At the storage it puts in what it takes of all the machine makes, a carried kit the bench
+  can craft among it. Fetching an empty input (and a "Hauling to" source pick) requires room for a unit in the inventory or backpack, so a
+  full-inventory worker unloads carried output first when a storage takes it and otherwise skips the job instead of looping empty-handed.
+  A walker
   stopped within reach of a site whose height has no floor (furniture on an upper storey the navmesh lacks, the Hub's Storm House)
   counts as there (`ProductionSystem.OffFloor`). Leg beat (engine choice): a worker's walk stops where a leg ends (a pick-up, a fetch, a fill, a
   drop-off) and it stands `ProductionSystem.StepPauseSeconds` (0.5 s) before the next leg or job; a path left to finish by itself set a wanderer's 5-10 s wait.
@@ -3334,23 +3436,24 @@ crafting benches, generators and batteries. Facts: [production](game/buildings-p
     Adding a follow job or a one-shot follow removes what would close a circle (`MovementSystem.BreakCircle`: the other side's follow and its 31 / 45 jobs on the chain, [facts](game/animals.md#following)); a job starting does not.
   - 137 / 138 corpse disposal and 223 / 273 intruders (`ProductionSystem.Errands.cs`, `ErrandJobs`; a carry under way is stepped every `ErrandEveryTicks` 15): two corpse jobs, as the
     original's rows ([lift and delivery](game/ai-tasks.md#perma-jobs)): 138 lifts the body its finder gives (`CorpseDisposal.FindCorpse`, as the NPCs'; not on Hold, not while
-    carrying) and is over with the lift; 137, while a disposal is found, delivers a carried dead body (list B 99) to the disposal `CorpseDisposal.Find` gives ([Town duties](#town-duties)'
+    carrying), including a corpse in a cage or peeler of its faction, and is over with the lift; 137, while a disposal is found, delivers a carried dead body (list B 99) to the disposal `CorpseDisposal.Find` gives ([Town duties](#town-duties)'
     rules), and with nothing carried lifts first (its plan's 138); in its reach it lets go and the body is removed (items with it). A lift or delivery under way runs on for the job
     that started it. For the player's side, a lift whose body, or a delivery whose disposal, lies behind a gate that is not open (`LockSystem.NotBlocked`, state 90) does not run,
     and one under way stops when its gate shuts (a delivery's carrier keeps the body): its walk's state 90 has only restricted providers ([lift and delivery](game/ai-tasks.md#perma-jobs),
     #1640). A gated disposal does not stop 137's lift (its plan then is only the lift's), so the body is lifted and held. The Corpse Disposal order (136) is not held back. With 223 and 224 (or 273 and 274) it lifts
     a knocked-out, alive character of another faction in the player's building (with doors) it stands in and puts it down just outside the door (273: outside the town's gates, `TownExit.Of`); a
-    carry-out drops the body where its walk ends or after 5 minutes standing (`CarryOutOver`). 274's walk out of the town does not run while a gate that is not open shuts it (its list B 90,
+    carry-out drops the body where its walk ends or after 5 minutes standing (`CarryOutOver`); a walk that found no way keeps the body, as the plan step's lost walk (`FUN_14050d970`) and the NPC duty do, and is tried again (#3457). 274's walk out of the town does not run while a gate that is not open shuts it (its list B 90,
     `CarryOutShut`; 224 has no 90): the carrier keeps the body until the gate opens (#1690). Engine choices: the building test (a footprint round the origin), the friendly exclusion, the reach,
     and 223's "home" (the building the carrier is in).
   - 234 Turret guard (Shift + quick right click on a turret: 146 becomes 234): mans the turret as an operator; blocked while someone else mans it, and while a melee attacker is within
     40 (146's `!158`). Urgent (step 3, before Self preservation) while the character senses an enemy.
   - 87 Operating machine: blocked while others hold every operator place or the machine has no work (no power; no queued research or craft; a
     farm growing with water, or with no water it holds or can get, or ripe with no plant left or no room; an empty input the operator cannot fill from its pack, a storage or a machine's output;
-    a full output (a bench's first craft at its store) no storage takes). A growing watered farm needs no work (`FarmNeedsNoWork`, matching
+    a full output no storage takes (a bench's first craft at its store: only once it does not fit the operator's inventory either)); an operate order runs by the same output test (`OutputStuck`). A growing watered farm needs no work (`FarmNeedsNoWork`, matching
     `FarmBuilding::dontNeedWorkRightNow`): a manual operate order is blocked while the crop grows with water, and an active operate task (order or
     job) ends as soon as harvesting, clearing or watering finishes, with no hoeing clip or Farming XP ([farming](game/buildings-production.md#farming)).
-  - 124 Hauling to (`CharacterTask.Haul`; a function 2 storage only, [hauling](game/buildings-production.md#hauling)): items the hauler already carries that the storage's `limit inventory` lists or some machine makes or crafts
+  - 124 Hauling to, at a function 2 storage (`CharacterTask.Haul`, [hauling](game/buildings-production.md#hauling); at a machine it fills the
+    inputs, told with 152 below): items the hauler already carries that the storage's `limit inventory` lists or some machine makes or crafts
     go first; else the nearest loose item of a listed record within 1200 of the hauler (a gear storage with no list, `MachineData.HaulsAnyOfType`:
     any loose or carried, not equipped, item of its `itemtype limit`; engine choice) is picked up and carried there (`ProductionSystem.LooseFor`, the
     original's source order, [hauling](game/buildings-production.md#hauling)), never one another faction owns (engine choice: the ownership test alone
@@ -3359,8 +3462,10 @@ crafting benches, generators and batteries. Facts: [production](game/buildings-p
     the pick-up and the drop-off ([leg beat](#production), engine choice).
   - 152 Operating automatic machine (Shift + Auto-Haul on an automatic machine; its companion 124 lands on the same machine): the hauler at the machine takes
     its output, held or carried, to a storage. Blocked, unless mid-trip, at desire x finder 0 or less (`ProductionSystem.AutoHaulScore`, as the job pass skips it,
-    [order pops](game/ai-tasks.md#finished-tests)): so never at a fuel generator. 124 on an automatic machine fills the inputs: blocked unless mid-trip, carrying an
-    item an input has room for, or an empty input has a source (`AutoWork`); it fetches that item (`StartHaul`).
+    [order pops](game/ai-tasks.md#finished-tests)): so never at a fuel generator. 124 on an automatic machine (or a production building
+    worked by hand) fills the inputs: blocked unless mid-trip, carrying an item an input has room for, or with a source for an input the
+    fill finder walks (`AutoWork`): an empty one or, with none empty, one with room ([sources of 124](game/buildings-production.md#hauling));
+    it fetches that item (`StartHaul`), so its hauler tops a machine up as soon as it has used a unit.
   - 125 Engineer (ordered as 2 Build or 95 Repair; Shift + quick right click on an unfinished site): builds the site or repairs the door of
     `ConstructionSystem.EngineerWork`'s pick, whatever the job's target ([buildings](#buildings)); its tasks are *Build*, *DeliverMaterials* and
     *FetchMaterials*. Blocked with nothing to work.
@@ -3454,7 +3559,8 @@ A homeless NPC squad whose members wear backpacks keeps its shop goods in those 
 prisoners or slaves and whose home has stock containers gets a building shop instead ([building shops](game/economy.md#building-shops-observed-decompile)): its goods lie in
 those containers and its trade window is a copy of them written back as it changes (`Shop.ForBuilding`, `ShopView`), its own purse rule, the containers' locks opened at each fill. Stock cells stack 50 x an item's `stackable`. A housed squad with vendors that is no
 trader has its home's containers filled instead (`FillHome`). A squad without a shop that a Trade line opens a trade with trades from its home's stock containers, its members' worn backpacks, or an empty virtual stock (`StockFor`, [who trades](game/economy.md#who-trades)). A trader on a walk (a caravan's boss) stops for the customer's walk-up and its AI goes on once the trade opens (engine choice; the original holds no trader for a trade). Only members that trade
-(`DialogueSystem.Trades`, [who trades](game/economy.md#who-trades)) publish `IsTrader`, the Trade verb and pointer.
+(`DialogueSystem.Trades`, [who trades](game/economy.md#who-trades)) publish `IsTrader`; the Trade verb and pointer go to one that
+answers a talk or has no Trade line (`CharacterSnapshot.TradesWithoutTalk`).
 Shop state is hashed; the open trade, the trader windows and the vendor list tables (`VendorTables`: per world and unsaved, as the original resets its list cache with every load, [economy](game/economy.md#building-shops-observed-decompile)) are not, except the buyback receipts (below). A shop is saved on its platoon (`Saving/ShopSave`: a virtual squad shop's stock, bag-backed mark, fill count,
 `inventory refresh time`, [economy](game/economy.md#building-shops-observed-decompile)) and kept by a saved platoon that leaves the world; a save without it (the original's) keeps a building shop's or bag-backed caravan's goods until that time and gives a bagless squad shop a fresh fill ([economy](game/economy.md#building-shops-observed-decompile)).
 Customer: the original buys into the character window the stock is dropped on (`FUN_140712490`, **Observed**). Meitou keeps one customer; the inventory window shows the lead
@@ -3499,10 +3605,15 @@ lost 60 % at the town's load is made afresh ([pools](#population)). Engine rules
   false, never rejoins the shop squad (`Rejoins`). A living one still in the squad is split off as a captive is (`SplitOffMember`); one out of the
   world is marked where it is kept (a stored squad, a save's platoon as it left or its record). A shop squad the town's regeneration remakes retires
   the vendor its old shop waited for (`Remade`).
+- A replaced vendor that gets free (not held, carried, down, enslaved or fighting) leaves the world for good once no player sees it
+  (`PopulationSystem.RemoveReplaced`, each roam check on a server), as does a unique's replaced body: it has no squad to go back to.
 - A shop squad with nobody left alive while its shop waits is kept to be made afresh, as a `regenerates` one (`KeptWiped`), but stays out of the
   world until the day is up (`ShopVendorRespawn.Holds`); then its template remakes it, the vendor with it. Once its dead have left it too (their
-  bodies gone) it goes on as a stand-in with its shop and home (`KeepsEmptied`), where an emptied platoon is otherwise dropped with its record.
-  A save keeps it while its shop waits (`meitou vendor gone`, option on): saved with only its dead it comes in held as a boss-respawn squad is
+  bodies gone), or if a watched shop squad is emptied before `DeclareDead` runs (such as after `SplitCaptives` or corpse removal), it starts its
+  wait, marks itself to be made afresh and goes on as a stand-in with its shop and home (`KeepsEmptied`, `KeepsEmptyShop`), where an emptied
+  platoon is otherwise dropped with its record.
+  A save keeps it while its shop waits (`meitou vendor gone`, option on, including an empty stored squad in `SaveCapture.WriteStoredSquads`): saved
+  with only its dead it comes in held as a boss-respawn squad is
   (`HoldsAwaited`, `KeptForVendor`), saved with no characters it loads as a stand-in marked to be made afresh (`SaveLoader.AwaitsVendor`; else
   such a town platoon stays in the save unmade); either is made afresh once the day is up (the wait read from the save, `KeptShop`).
 - [RCON `respawnvendor`](dedicated-server.md#rcon) advances each eligible shop's wait by a day, starting it first for an off-duty vendor.
@@ -3544,19 +3655,20 @@ A dedicated server's rule, off by default (`--boss-respawn <hours>`, `bossRespaw
 ([unique characters](game/factions-squads-towns.md#unique-characters)). Engine rules (`Population/BossRespawn`, each population look, serial,
 after the unique states are refreshed):
 
-- Away: the unique's state is not alive (dead or imprisoned), the test the campaigns make of a `special leader` (`UniqueEntry.Away`). Its clock
-  (`UniqueEntry.AwaySince`) starts at the look that first finds it away and ends when it is alive again; a death while imprisoned does not
+- The timer covers death, imprisonment and unconsciousness. Campaigns still count only death and imprisonment (`UniqueEntry.Away`). The clock
+  (`UniqueEntry.AwaySince`) starts at the look that first finds any of these and ends when awake and free.
+  An unloaded unconscious NPC keeps its clock but must still be unconscious after offscreen healing on load. Death while imprisoned does not
   restart an NPC's clock, while a player's imprisoned recruit starts its clock only once dead.
-- Never timed while imprisoned: a unique belonging to a human player (`PlayersOwn`: the body in the world is a played faction's) and the uniques
+- Never timed while alive: a unique belonging to a human player (`PlayersOwn`: the body in the world is a played faction's) and the uniques
   of the templates' `prisoners` (imprisoned by the data); once dead, both are timed too (including recruited uniques). Never timed at all: a
   unique whose `unique replacement spawn` is itself. Both `CHARACTER` and `ANIMAL_CHARACTER` uniques (such as Great White Gorillo, King Gorillo
   and Southern Hive's King) return, with animal age rolled from the template's `animals` / `animals2` entry.
 - Due (away for the option's hours), in this order:
   - a town's own NPC squad in the world whose template names it (`leader` as leader, `choosefrom` as leader when it names none, else as member,
     `squad`, `squad2`, `animals` as leader when nothing precedes them else as member, `animals2`; not a campaign's, a mod's guest or a captive's
-    split-off squad): it is made there as the vendor respawn makes a vendor
-    (`AdoptSaved`, `SpawnResident` at a node of the home), leading the squad when its post is the leader's; a home with someone alive comes
-    first, and with no one alive in any (their dead lying) it waits for the squad to be made afresh with it instead of coming back alone;
+    split-off squad). Prefer a living squad in a loaded town. A captive can keep a squad active elsewhere, so wait for its town to load.
+    The unique returns to its home building, else a town guard node or town centre (`AdoptSaved`, `SpawnResident`), leading if its post is
+    the leader's. A wiped squad returns as a whole with its boss.
   - else such a squad out of the world (an unloaded pinned platoon): it waits for the squad to come in, as a loose-item slot waits for its zone
     (a regenerating platoon releases its due uniques before rebuilding, `BeforeRegenerate`);
   - else a started non-player town whose current resident (including housemates) or bar templates name it (`TownHome`, covering solo recruit
@@ -3572,20 +3684,22 @@ after the unique states are refreshed):
   placed loot (`ItemSlots.ResetBuilding`: existing slot items despawned and slots refilled) and stock containers (`TradeSystem.ResetBossHome`:
   every item including uniques cleared, any `HomeRefill` clock ended, regular stock and special items refilled, and missing town artifacts
   restored via `UniqueRespawn.RestoreForBoss`) are reset, skipping player-owned, emptied, ruined, active shop or player-occupied buildings.
-- It counts as alive from its return (made, or its entry erased), not from the hour it is due: while it waits for its squad it is still dead
-  or held for world states, campaigns and dialogue. A town replaced meanwhile stays replaced, and a town's load checks its `override town`
+- World states, campaigns and dialogue count a dead or held unique as alive once it returns or its entry is erased.
+  A town replaced meanwhile stays replaced, and a town's load checks its `override town`
   list before its residents come in, so a unique whose absence replaces its own town loses its home unless the server also runs
   [no takeovers](#no-takeovers-meitou-only).
-- The old body, dead or held, in the world or out of it, is a unique no more (`CharacterCold.FormerUnique`): it stays where it is (a captive in
+- The old body, dead, held or unconscious, in the world or out of it, is a unique no more (`CharacterCold.FormerUnique`): it stays where it is (a captive in
   its cage, a corpse where it lies), the unique table neither binds nor releases it, and it never rejoins its squad; a living one still in the
   home squad is split off as a captive is (`SplitOffMember`). So a held unique exists twice from its return. A `unique replacement spawn`
   stand-in made meanwhile stays a member.
 - While a unique of its template is away and timed, or held alive/imprisoned by a human player, a town squad with no one alive is kept to be made
   afresh as a `regenerates` one is (`KeptWiped`: the unload's drop, `declareDead`, a save's platoon of only dead, `HoldsAwaited`), so the unique
   has a squad to come back to; so is one whose unique is among its dead but died since the last look, not timed yet (`LostUnique`: the unique
-  killed last). Once its dead are cleared away it stays a stand-in out of the world (`KeepsEmptied`, as a shop squad waiting for its vendor does)
+  killed last). It leaves the world without its bodies that are still in the loaded zones or in view, each split off into a squad of its own
+  (`SplitBodies`; a shop squad waiting for its vendor too), so a lone boss carried off does not hold its home in the world.
+  Once its dead are cleared away it stays a stand-in out of the world (`KeepsEmptied`, as a shop squad waiting for its vendor does)
   rather than being dropped, and is made afresh at its next activation, with the unique once due. Saved, it is a town platoon with no
-  characters; with the option on, a load makes such a platoon whose template names a returning unique that is away or has no entry (the unique
+  characters; with the option on, a load makes such a platoon whose template names a returning unique that is timed, away or has no entry (the unique
   table is read before the platoons) a stand-in to be made afresh (`SaveLoader.AwaitsBoss`, as `AwaitsVendor`) instead of leaving it in the
   save, where the unique, once due, would find no home and its entry be erased with no squad left to make it (#2887).
 - Saved: the clock and the player mark in CAMERA, the old body's mark on the character ([save keys](formats/save.md)), and non-`FormerUnique`
@@ -3731,6 +3845,27 @@ a multi-clan server bars empty out permanently. Engine rules (`Population/BarRec
 - When a town has fewer living squads of a generic bar entry than `PopulationSystem.BarCount` rolled for it, `SitePools.BarRecruitsSince` starts
   (saved as `meitou bar recruits since`). Once `BarRecruitRespawnHours` game hours elapse, missing squads spawn at the town's guard nodes or centre
   (`PopulationSystem.SpawnBarSquad`) with fresh RNG keys and the clock clears.
+- A squad whose template picks its recruit from `choosefrom list` counts as short once no living member is of a record on that list, and gets a new
+  non-unique pick as its leader (`AddRecruit`). `Recruits list Empire` needs it: one recruit and 1 to 3 `UC Bar patron`, who stay
+  when the recruit is hired and open no hire dialogue (**Verified**: the templates in the base data; **Observed**: every Talk with a drifter in a
+  live server's dialogue log opened a hire dialogue or the surgeon's, none with a patron).
+
+### NPC redress (Meitou only)
+
+A dedicated server's rule, 24 game hours by default, 0 to disable (`--npc-redress <hours>`, `npcRedress` in [`meitou.server.json`](dedicated-server.md#server-config);
+`ServerScaling.NpcRedressHours`). In the original an NPC stripped by the player stays so, and on a shared server towns fill with naked, unarmed
+people. Engine rules (`Population/NpcRedress`, on the roam check, serial):
+
+- A player's character taking worn clothing, armour or a weapon off an NPC (a right-click take or a drag, down or standing) notes the emptied section and
+  the hour in `CharacterCold.Stripped`; each later take from it or gift to it by a player starts the hours again. Backpacks, prosthetics and
+  carried goods are not noted, nor what NPCs take.
+- Once the hours are up, the noted sections that are still empty get gear rolled from its CHARACTER record as a new one's is
+  (`CharacterAssembly.WearNewGear`, up to `MaxRolls` rolls, as one can leave a section empty), and bolts with a crossbow when it has none.
+  Sections it never wore anything in stay empty.
+- It waits while the NPC is dead, down, carried, imprisoned, enslaved or fighting, and while a player's character is within 300 units (`NearRange`).
+  The hours run on while the NPC is out of the world.
+- Uniques are left out: [boss respawn](#boss-respawn-meitou-only) makes those again.
+- Saved as `meitou stripped` and `meitou stripped since` ([save keys](formats/save.md)).
 
 ### No takeovers (Meitou only)
 
@@ -3796,7 +3931,7 @@ contract a mod relies on, the money rule included: [modding](modding.md#registra
 
 ## Dialogue
 
-`DialogueSystem` (game facts: [dialogue](game/dialogue.md)). The context menu's Talk To (only when a dry run of the line pick, dice and memo put back, finds something to say) sends `TalkOrder`: the
+`DialogueSystem` (game facts: [dialogue](game/dialogue.md)). The context menu's Talk To (only when a dry run of the line pick, every chance above 0 held and dice and memo put back, finds something to say) sends `TalkOrder`: the
 talker walks up (60 units, engine choice; 60 s to arrive), the NPC going on with what it does, then it is turned once to face the talker, event 1 fires and the NPC's dialogue set (record, squad
 template, leader role; `DialogueDatabase`) is chosen from by score, line checks and a seeded pick. The NPC line is said (text, tokens and
 word swaps, effects at once); passing replies become choices, an NPC-side child a single `[...]`. The host opens `Kenshi_ConversationPanel`

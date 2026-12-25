@@ -1161,6 +1161,12 @@ internal sealed unsafe class MeitouUiRenderer : IDisposable
     }
 
     /// <summary>
+    /// An edit box's text in lines of <paramref name="maxWidth"/>, its spaces kept (<see cref="Overlays.DebugOverlay.WrapEditLines"/>).
+    /// </summary>
+    public IReadOnlyList<string> WrapEditText(string text, float maxWidth, float pixelSize) =>
+        text.Length == 0 ? [] : Overlays.DebugOverlay.WrapEditLines(text, maxWidth, s => MeasureText(s, pixelSize));
+
+    /// <summary>
     /// Draws word-wrapped <paramref name="text"/> starting at (<paramref name="x"/>, <paramref name="y"/>) within <paramref name="maxWidth"/>;
     /// returns the total vertical height consumed.
     /// </summary>
@@ -1662,14 +1668,20 @@ internal sealed unsafe class MeitouUiRenderer : IDisposable
     #endregion
 
     /// <summary>
-    /// Uploads an <see cref="RgbaImage"/> as a clamped linear <see cref="GpuTexture"/> and <see cref="SampledTexture"/> owned by the caller.
+    /// Uploads an <see cref="RgbaImage"/> as a clamped linear <see cref="GpuTexture"/> and <see cref="SampledTexture"/> owned by the caller; with
+    /// <paramref name="mipmaps"/> it can be drawn much smaller than it is (without the upscaler's LOD bias, which is the world's).
     /// </summary>
-    public (GpuTexture Texture, SampledTexture Sampled) CreateRgbaTexture(RgbaImage image, string name)
+    public (GpuTexture Texture, SampledTexture Sampled) CreateRgbaTexture(RgbaImage image, string name, bool mipmaps = false)
     {
+        int levels = mipmaps ? 1 + BitOperations.Log2((uint)Math.Max(image.Width, image.Height)) : 1;
+        var use = TextureUse.Sampled | TextureUse.TransferDst | (mipmaps ? TextureUse.TransferSrc : 0);
         using var upload = _gpu.Uploads.Begin();
-        var texture = upload.Create(new TextureDesc(InternalFormat.Rgba8, image.Width, image.Height, Name: name));
+        var texture = upload.Create(new TextureDesc(InternalFormat.Rgba8, image.Width, image.Height, levels, Use: use, Name: name));
         upload.Write(texture, 0, 0, new PixelRect(0, 0, (uint)image.Width, (uint)image.Height), image.Pixels);
-        var sampled = new SampledTexture(_gpu.Samplers.Get(SamplerDesc.Clamped(TextureMinFilter.Linear, TextureMagFilter.Linear)), texture.View());
+        if (mipmaps) upload.Commands.GenerateMips(texture);
+
+        var min = mipmaps ? TextureMinFilter.LinearMipmapLinear : TextureMinFilter.Linear;
+        var sampled = new SampledTexture(_gpu.Samplers.Get(SamplerDesc.Clamped(min, TextureMagFilter.Linear)), texture.View());
         return (texture, sampled);
     }
 

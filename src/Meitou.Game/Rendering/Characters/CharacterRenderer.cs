@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -59,6 +60,11 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     /// </summary>
     ReflectedProgram _colourProg;
     readonly ReflectedProgram _depthProg, _motionProg;
+
+    /// <summary>
+    /// The silhouette program for normal hover-outline masks: same cut-out discards as <see cref="PrepassProg"/>, alpha 1, no lighting or shadows.
+    /// </summary>
+    readonly ReflectedProgram _hoverMaskProg;
 
     /// <summary>
     /// World colour program variants by after-prepass, GPU texture feedback and lighting mode (<see cref="LightingMode"/>), made on first use.
@@ -337,7 +343,13 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     /// <summary>
     /// Characters posed in the last update.
     /// </summary>
-    public int Posed { get; private set; }
+    public int Posed => _posed;
+
+    /// <summary>
+    /// See <see cref="Posed"/>; counted up by the pose jobs.
+    /// </summary>
+    int _posed;
+
     /// <summary>
     /// Characters drawn in the last view.
     /// </summary>
@@ -536,10 +548,13 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         /// </summary>
         public uint Soak;
         /// <summary>
-        /// Where its bones start in this frame's palette, where its attach matrices start in <see cref="CharacterRenderer._attach"/>, and the range
-        /// of its animation layers in <see cref="CharacterRenderer._layers"/>.
+        /// Where its bones start in this frame's palette, and its attach matrices in <see cref="CharacterRenderer._attach"/>.
         /// </summary>
-        public int BoneBase, AttachBase, LayerStart, LayerCount;
+        public int BoneBase, AttachBase;
+        /// <summary>
+        /// The clips it plays this frame (<see cref="CharacterInstance.Poses"/>).
+        /// </summary>
+        public IReadOnlyList<CharacterPose>? Poses;
         /// <summary>
         /// Its parts' first entry in <see cref="CharacterRenderer._partFrames"/> (one per asset part).
         /// </summary>
@@ -637,6 +652,12 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         /// </summary>
         public bool Interior;
         /// <summary>
+        /// In a loaded building's room (<see cref="WorldObjectRenderer.InteriorAt(Vector3, ref WorldObjectRenderer.InteriorMemo)"/>), under a roof or
+        /// not, whose interior mask cuts the terrain (<see cref="WorldObjectRenderer.CutsItsGround"/>): where the IK keeps one that stands on a floor
+        /// to the floors (<see cref="IkGround.OnRoomFloor"/>).
+        /// </summary>
+        public bool InCutRoom;
+        /// <summary>
         /// In a building interior whose roof is currently closed (not in <see cref="WorldObjectRenderer.InteriorView"/>): its textures are not
         /// forced to full resolution beyond the 8 m close bubble unless GPU feedback sees them through a doorway.
         /// </summary>
@@ -660,9 +681,17 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         /// </summary>
         public bool HideHeadInView;
         /// <summary>
+        /// Whether moving melee swings exclude lower-body tracks.
+        /// </summary>
+        public bool UpperBodyTechniques;
+        /// <summary>
         /// Posed this frame with no motion from its last palette: it has none yet, or it comes back on screen after poses were skipped.
         /// </summary>
         public bool Snap;
+        /// <summary>
+        /// Whether its parts are placed for this update (<see cref="Place"/>) and their draw rows complete (<see cref="Dress(ref Live)"/>).
+        /// </summary>
+        public bool Placed, Dressed;
     }
 
     /// <summary>
@@ -691,6 +720,27 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         /// The update stamp it was last posed in (-1: never) and the one it was last seen in (<see cref="EvictStates"/> forgets it after 60).
         /// </summary>
         public long Posed = -1, Seen;
+        /// <summary>
+        /// Its index in <see cref="CharacterRenderer._live"/> in the update it was last seen in (<see cref="LiveIndex"/>).
+        /// </summary>
+        public int Live;
+        /// <summary>
+        /// Its capsules in the world for the ground trails, and the update stamp they were taken in (<see cref="TakeContacts"/>).
+        /// </summary>
+        public BodyCapsule[] Contacts = [];
+        /// <summary>
+        /// See <see cref="Contacts"/>.
+        /// </summary>
+        public long ContactsAt = -1;
+        /// <summary>
+        /// The layer each entry of the character's poses last named, so a clip that plays on is not looked up by its name again
+        /// (<see cref="LayerOf"/>).
+        /// </summary>
+        public (string Animation, string? RecordId, LayerDef? Def)[] Layers = [];
+        /// <summary>
+        /// The rig <see cref="Layers"/> are of.
+        /// </summary>
+        public SkeletonRig? LayersRig;
         /// <summary>
         /// The pose-rate period the character was last seen in (<see cref="PosePixelSteps"/>).
         /// </summary>
@@ -749,6 +799,14 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         /// Off screen at the last update (<see cref="Live.OffScreen"/>).
         /// </summary>
         public bool OffScreen;
+        /// <summary>
+        /// The walk its parts' materials were last seen in (<see cref="_materialWalk"/>) and what it showed then (<see cref="ShownParts"/>).
+        /// </summary>
+        public int MaterialWalk;
+        /// <summary>
+        /// See <see cref="MaterialWalk"/>.
+        /// </summary>
+        public ShownParts MaterialParts;
         /// <summary>
         /// The water's mark (<see cref="Soaked"/>): how high it reaches up the body's own mesh, its strength (1 down to 0) and the seconds left
         /// before it fades.
@@ -813,6 +871,16 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     public Func<double>? SoakClock { get; set; }
 
     /// <summary>
+    /// <see cref="SoakClock"/> now, or the pose clock's seconds.
+    /// </summary>
+    double SoakNow => SoakClock?.Invoke() ?? _poseSeconds;
+
+    /// <summary>
+    /// <see cref="SoakNow"/> at the start of this update.
+    /// </summary>
+    double _soakSeconds;
+
+    /// <summary>
     /// The mark the water leaves on a character (docs/character-renderer.md "Wetness"; the game's <c>waterLine</c>): it reaches 1.1 times as high up
     /// the body as the water was deep over the character's place, at full strength for 300 s after the deepest wade, the last 40 fading; while it
     /// fades in shallower water its height comes down a unit a second. A character first seen is marked by the water it stands in.
@@ -820,7 +888,7 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     void Soaked(ref Live l, CharState state)
     {
         const float lasts = 300, fades = 40;
-        double now = SoakClock?.Invoke() ?? _poseSeconds;
+        double now = _soakSeconds;
         float depth = 1.1f * (Meitou.Data.World.WorldWater.Height - l.World.Translation.Y);
 
         if (double.IsNaN(state.SoakAt))
@@ -1060,21 +1128,47 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     /// </summary>
     Live[] _live = new Live[256];
     /// <summary>
-    /// Scratch: the live indices sorted by size for the thinning, reused.
+    /// Scratch buffer of live assets passed to <see cref="CharacterBulgeArena.BakeFrame"/>, reused across frames.
     /// </summary>
-    int[] _thinOrder = [];
+    CharacterAsset[] _bulgeAssets = [];
+    /// <summary>
+    /// What the gather's jobs found of each entry of the draw list, by its index there (<see cref="Find"/>).
+    /// </summary>
+    Found[] _found = [];
+    /// <summary>
+    /// Where each live character comes from and goes to, by its index in <see cref="_live"/> (<see cref="Enlist"/>).
+    /// </summary>
+    Entry[] _entries = [];
+    /// <summary>
+    /// How many of <see cref="_live"/> are characters (the first ones, then the icons), and how many of those can show.
+    /// </summary>
+    int _characterCount, _onScreen;
+    /// <summary>
+    /// Whether this update thins the poses out by size (<see cref="PosePixelSteps"/>), and from how many pixels on a character may keep the full rate
+    /// (<see cref="FullRateBudget"/>).
+    /// </summary>
+    bool _thinned;
+    /// <summary>
+    /// See <see cref="_thinned"/>.
+    /// </summary>
+    float _fullRatePixels;
+    /// <summary>
+    /// Scratch: the sizes on screen that ask for the full rate.
+    /// </summary>
+    readonly List<float> _fullRates = [];
+    /// <summary>
+    /// The live characters that show other parts than at the last whole walk (<see cref="CollectSlotParts"/>), those with loose meshes
+    /// (<see cref="CollectBolts"/>) and those that carry a light (<see cref="CollectLamps"/>).
+    /// </summary>
+    readonly LiveMarks _partsChanged = new(), _withMeshes = new(), _withLamps = new();
     /// <summary>
     /// How many entries of <see cref="_live"/> are this frame's.
     /// </summary>
     int _liveCount;
     /// <summary>
-    /// This frame's animation layers of every live character (the first <see cref="_layerCount"/>), grown as needed.
+    /// The animation layers of the character this thread is posing (<see cref="LayersOf"/>).
     /// </summary>
-    ActiveLayer[] _layers = new ActiveLayer[1024];
-    /// <summary>
-    /// How many entries of <see cref="_layers"/> are this frame's.
-    /// </summary>
-    int _layerCount;
+    [ThreadStatic] static List<ActiveLayer>? s_layers;
     /// <summary>
     /// This frame's attach matrices of every live character (the first <see cref="_attachCount"/>), grown as needed.
     /// </summary>
@@ -1088,9 +1182,26 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     /// </summary>
     Transient _bones, _previousBones;
     /// <summary>
-    /// The parts shown on the live characters this frame, each once, whose materials the update writes.
+    /// The parts shown on the live characters walked this frame (<see cref="CollectSlotParts"/>), each once, whose materials the update writes.
     /// </summary>
     readonly List<AssetPart> _slotParts = [];
+    /// <summary>
+    /// The textures this update's offers found unloaded, asked for again on the render thread (<see cref="OfferTextureNeeds"/>).
+    /// </summary>
+    readonly ConcurrentQueue<WorldTexture> _unloaded = new();
+    /// <summary>
+    /// The count of whole walks over the live characters' parts, which marks the characters whose materials the last one saw
+    /// (<see cref="CharState.MaterialWalk"/>).
+    /// </summary>
+    int _materialWalk;
+    /// <summary>
+    /// What the last whole walk was made at: the update, the material epoch and <see cref="PartMaterial.StaleMarks"/>.
+    /// </summary>
+    (long Stamp, int Epoch, int StaleMarks) _materialWalked = (long.MinValue, 0, 0);
+    /// <summary>
+    /// The most updates between two whole walks: the material table retires what was not used for <see cref="CharacterMaterialTable.IdleUpdates"/>.
+    /// </summary>
+    const int MaterialWalkUpdates = CharacterMaterialTable.IdleUpdates / 4;
     /// <summary>
     /// The update's count, the stamp the states, materials and parts are marked with.
     /// </summary>
@@ -1170,7 +1281,7 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     {
         Gpu = gpu;
         _feedback = feedback is { Enabled: true } ? feedback : null;
-        _nativeFrame = new NativeFrame(gpu, extraStorage: 4);
+        _nativeFrame = new NativeFrame(gpu, extraStorage: 5);
         var colourFragment = CharacterShaders.Fragment(gpu.Shaders.DiscardNeedsLateDepth, worldOnly: true);
         _colourProg = new ReflectedProgram(gpu, _nativeFrame, CharacterShaders.Vertex(),
             Gi.GiResolveShaders.WithAlbedo(colourFragment, inShader: true), "characters", CharacterShaders.InstanceLocation);
@@ -1178,6 +1289,8 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
             CharacterShaders.InstanceLocation);
         _motionProg = new ReflectedProgram(gpu, _nativeFrame, CharacterShaders.MotionVertex(), CharacterShaders.MotionFragment(), "characters motion",
             CharacterShaders.InstanceLocation);
+        _hoverMaskProg = new ReflectedProgram(gpu, _nativeFrame, CharacterShaders.Vertex(), CharacterShaders.PrepassFragment(maskAlpha: true),
+            "characters hover mask", CharacterShaders.InstanceLocation);   // made here, not at the first hover: it would compile in that frame
         _content = new CharacterContent(gpu, install, db, assetLocator, rigs, _feedback);
         _skinScattering = new SkinScattering(gpu);
         if (gpu.Bindless is BindlessTable { Freed: { } freed }) _staleCheck = new StaleMaterialCheck(freed);
@@ -1224,15 +1337,15 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     public void CollectBolts(List<DebrisPiece> into, Func<string, Vector3?> centreOf)
     {
         into.Clear();
-        for (int i = 0; i < _liveCount; i++)
+        foreach (int i in _withMeshes.InOrder())
         {
             ref var l = ref _live[i];
             AddMouth(ref l, into);
             AddBoneMeshes(ref l, into, centreOf);
             var state = l.State;
-            if (l.Bolts is not { Count: > 0 } bolts || l.PortraitOnly || l.Asset.IsIcon)
+            if (l.Bolts is not { Count: > 0 } bolts || l.PortraitOnly)
             {
-                if (l.Bolts is not { Count: > 0 }) state?.BoltLocal.Clear();
+                if (l.Bolts is not { Count: > 0 }) state.BoltLocal.Clear();
                 continue;
             }
             var rig = l.Asset.Rig;
@@ -1268,12 +1381,18 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     }
 
     /// <summary>
+    /// Whether <see cref="CollectBolts"/> has something to add for the character, or to forget.
+    /// </summary>
+    static bool HasMeshes(in Live l, CharState state) =>
+        l.Bolts.Count > 0 || l.Mouth is not null || l.BoneMeshes.Count > 0 || state.BoltLocal.Count > 0 || state.BoneMeshIds is not null;
+
+    /// <summary>
     /// The limb an animal holds (<see cref="CharacterInstance.Mouth"/>) as a loose mesh at its posed <c>mouth</c> point
     /// (<see cref="CharacterAsset.Mouth"/>), sized with the animal; nothing when its race has no such point (docs/game/character-stats.md "Mouth").
     /// </summary>
     void AddMouth(ref Live l, List<DebrisPiece> into)
     {
-        if (l.Mouth is not { } held || l.PortraitOnly || l.Asset.IsIcon || l.Asset.Mouth is not { } mouth || l.State is not { Posed: >= 0 } state)
+        if (l.Mouth is not { } held || l.PortraitOnly || l.Asset.Mouth is not { } mouth || l.State is not { Posed: >= 0 } state)
             return;
         if (mouth.AttachIndex >= state.Attach.Length || !Matrix4x4.Decompose(state.Attach[mouth.AttachIndex] * l.World, out var scale,
                 out var rotation, out var position))
@@ -1288,13 +1407,13 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     /// </summary>
     void AddBoneMeshes(ref Live l, List<DebrisPiece> into, Func<string, Vector3?> centreOf)
     {
-        if (l.State is not { } state) return;
+        var state = l.State;
         if (l.BoneMeshes is not { Count: > 0 } meshes)
         {
             state.BoneMeshIds = null;
             return;
         }
-        if (l.PortraitOnly || l.Asset.IsIcon || state.Posed < 0 || state.Bones.Length != l.Asset.PaletteCount) return;
+        if (l.PortraitOnly || state.Posed < 0 || state.Bones.Length != l.Asset.PaletteCount) return;
 
         float scale = l.World.ScaleLength();
         var ids = state.BoneMeshIds ??= [];
@@ -1327,10 +1446,9 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     /// </summary>
     public void CollectLamps(List<Data.World.WorldLight> into)
     {
-        for (int i = 0; i < _liveCount; i++)
+        foreach (int i in _withLamps.InOrder())
         {
             ref var l = ref _live[i];
-            if (l.PortraitOnly || l.Asset.IsIcon || l.Asset.Lamps.Count == 0) continue;
             foreach (var lamp in l.Asset.Lamps)
             {
                 if (lamp.AttachIndex < l.State.Attach.Length)
@@ -1363,27 +1481,26 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         _updateStamp++;
         _poseSeconds = PoseClock?.Invoke() ?? Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
         _motionSeconds = MotionClock?.Invoke() ?? _poseSeconds;
+        _soakSeconds = SoakNow;
 
-        // 1. Assets and the characters in range, with their layers resolved (the rig's caches are filled here, on this thread), and which to pose.
+        // 1. Assets and the characters in range.
         var (boneTotal, partTotal) = GatherLive(eye);
-        ChooseReposes();
-        Posed = 0;
-        for (int i = 0; i < _liveCount; i++) if (_live[i].Repose) Posed++;
-        if (_updateStamp % 120 == 0) EvictStates();
         GatherIcons(eye, ref _attachCount);
         if (_attach.Length < _attachCount) _attach = new Matrix4x4[Math.Max(_attachCount, _attach.Length * 2)];
         StageClock.Part(StageClock.PartGather);
         double gatherMs = watch.Elapsed.TotalMilliseconds;
 
-        // 2. The bone palettes, posed in parallel straight into the frame's memory.
+        // 2. The characters brought up to date and their bone palettes posed, in parallel straight into the frame's memory.
         PoseLive(eye, boneTotal, partTotal);
+        if (_updateStamp % 120 == 0) EvictStates();
         _ikGround.Expire();
         PoseIcons();
         ApplyStageDye();
         StageClock.Part(StageClock.PartPose);
 
-        // 3. The materials of the parts in range.
+        // 3. The materials of the parts in range, then any new or gliding GPU bulge deltas.
         WriteMaterials(eye);
+        BakeBulges();
         StageClock.Part(StageClock.PartMaterials);
 
         LastUpdateMs = watch.Elapsed.TotalMilliseconds;
@@ -1391,6 +1508,21 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         _updateCpu.Add(LastUpdateMs);
         _poseCpu.Add(LastPoseMs);
         _gatherCpu.Add(gatherMs);
+    }
+
+    /// <summary>
+    /// Runs the GPU bulge delta bake for any live character whose look carries bulges (zero CPU loop and zero GPU work when no bulged asset exists).
+    /// </summary>
+    void BakeBulges()
+    {
+        if (!_content.AnyBulgedAssetBuilt && _content.Bulges.Entries == 0) return;
+        if (_liveCount == 0 && _content.Bulges.Entries == 0) return;
+
+        if (_bulgeAssets.Length < _liveCount) _bulgeAssets = new CharacterAsset[Math.Max(_liveCount, 64)];
+        for (int i = 0; i < _liveCount; i++) _bulgeAssets[i] = _live[i].Asset;
+        var assets = _bulgeAssets.AsSpan(0, _liveCount);
+        _content.Bulges.BakeFrame(assets, _content.Morphs.Binding(Gpu.Frame), _updateStamp);
+        assets.Clear();
     }
 
     /// <summary>
@@ -1407,74 +1539,220 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     }
 
     /// <summary>
-    /// The live list: each drawn character within reach (or with a portrait) whose asset is built, with its layers; those beyond reach near a kept
-    /// point go to <see cref="_keptLooks"/>. Builds new assets under the budget, then the distant list's share (<see cref="UpdateDistant"/>). Returns
-    /// the bone and part totals.
+    /// The live list: each drawn character within reach (or with a portrait) whose asset is built; those beyond reach near a kept point go to
+    /// <see cref="_keptLooks"/>. The jobs look every entry of the draw list up (<see cref="Find"/>); then, in the list's order, new assets are built
+    /// under the budget and the characters given their places (<see cref="Enlist"/>), which the pose jobs fill (<see cref="Enter"/>). Then the
+    /// distant list's share (<see cref="UpdateDistant"/>). Returns the bone and part totals.
     /// </summary>
     (int Bones, int Parts) GatherLive(Vector3 eye)
     {
-        _liveCount = _layerCount = _attachCount = 0;
+        _attachCount = _characterCount = _onScreen = 0;
         _anchored.Clear();
+        _keptLooks.Clear();
+        _fullRates.Clear();
         (_tinyBefore, _tinyNow) = (_tinyNow, _tinyBefore);
         _tinyNow.Clear();
-        int built = 0, boneTotal = 0, partTotal = 0;
-        double buildMs = 0;
+
+        int count = Draws.Items.Count;
+        if (_found.Length < count)
+        {
+            _found = new Found[Math.Max(count, _found.Length * 2)];
+            _entries = new Entry[_found.Length];
+        }
+
         float reach = EyeLift.Of(eye, GroundUnderEye) > 0 ? Math.Min(DrawDistance, LiftedReach) : DrawDistance;
+        OnJobs(ChunksOf(count), count, c => FindChunk(c, count, eye, reach));
+
+        int built = 0, bones = 0, parts = 0, inWorld = 0;
+        double buildMs = 0;
         // The list's own storage, each instance by reference: copied out one by one (a wide struct of references) they were 2 % of the render thread
         // in a town. Nothing below adds to the list.
-        var items = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(Draws.Items);
-        _keptLooks.Clear();
-
+        var items = CollectionsMarshal.AsSpan(Draws.Items);
         for (int i = 0; i < items.Length; i++)
         {
-            ref readonly var inst = ref items[i];
+            ref var f = ref _found[i];
+            if (f.Tiny) _tinyNow.Add(items[i].Key);
+            if (f.Tiny || !f.Ready && !Prepare(in items[i], ref f, eye, reach, ref built, ref buildMs)) continue;
 
-            // Too small to show (Meitou's choice, docs/character-renderer.md "Tiny characters"): no build, pose or draw; the simulation and the
-            // host's lists still hold it.
-            _assets.TryGetValue(inst.Appearance, out var known);
-            if (!inst.FullRatePresentation && CullTiny(in inst, eye, known)) continue;
-            if (AssetFor(in inst, eye, reach * inst.DrawDistanceScale, ref built, ref buildMs) is not { } asset)
-                continue;
-            if (inst.FreezeFrom is { } freezeFrom && !Freeze(inst.Key, freezeFrom, asset)) continue;
-            if (inst.Build is { } build) ApplyBuild(asset, build);
-            if (inst.BlendFrom is { } blendFrom && inst.Blend < 1 && _assets.TryGetValue(blendFrom, out var fromAsset) && fromAsset is not null)
-                ApplyBlend(asset, fromAsset, inst.Blend);
-            else RestoreBlend(asset);
-
-            float scale = inst.Scale > 0 ? inst.Scale : 1;
-            var centre = inst.Position + new Vector3(0, asset.Height * 0.5f * scale, 0);
-
-            // FUN_1405c9f60: the position's distance, skipped for a gigantic race.
-            bool far = inst.Hidden || Vector3.Distance(eye, centre) - asset.Radius * scale > reach * inst.DrawDistanceScale
-                || inst.DrawDistanceScale <= 1 && Vector3.DistanceSquared(eye, inst.Position) > reach * reach;
-            if (far && !inst.FullRatePresentation && !_portraitKeys.Contains(inst.Key))
+            if (f.Far && !f.Portrait && !items[i].FullRatePresentation)
             {
-                if (!inst.Hidden && Kept.Count > 0 && NearKept(centre) is var dk && dk <= KeptReach)
-                    _keptLooks.Add((asset, dk));
+                if (Kept.Count > 0 && !items[i].Hidden && NearKept(f.Centre) is var kept && kept <= KeptReach) _keptLooks.Add((f.Asset!, kept));
                 continue;
             }
 
-            ref var l = ref AddLive(in inst, asset, centre, scale, far, eye);
-            l.BoneBase = boneTotal;
-            boneTotal += asset.PaletteCount;
-            l.PartBase = partTotal;
-            partTotal += asset.Parts.Count;
-            if (l.OffScreen && !l.MustPose) continue;   // not posed this frame: its clips need not be looked up
-            AddLayers(ref l, in inst);
+            if (!f.Far) inWorld++;
+            Enlist(i, in items[i], ref f, ref bones, ref parts);
         }
+
+        _liveCount = _characterCount;
+        if (_live.Length < _liveCount) _live = new Live[Math.Max(_liveCount, _live.Length * 2)];
+        ThinPoses(inWorld);
 
         (_buildEye, _buildReach) = (eye, reach);
         UpdateDistant(eye, reach, ref built, ref buildMs);
-        return (boneTotal, partTotal);
+        return (bones, parts);
     }
 
     /// <summary>
-    /// The character's asset, built now when it is missing and wanted (at most <see cref="LoadBudget"/> a frame, within the build budget); null when
+    /// What is known of an entry of the draw list before the live list is laid out.
+    /// </summary>
+    struct Found
+    {
+        /// <summary>
+        /// The asset of its look: null when none is built.
+        /// </summary>
+        public CharacterAsset? Asset;
+        /// <summary>
+        /// What is kept of the character: null when it was not seen before.
+        /// </summary>
+        public CharState? State;
+        /// <summary>
+        /// Its bounding sphere's centre in the world.
+        /// </summary>
+        public Vector3 Centre;
+        /// <summary>
+        /// Its bounding sphere's radius in the world, the size it is drawn at, and how tall it is on screen (<see cref="Live.Pixels"/>).
+        /// </summary>
+        public float Radius, Scale, Pixels;
+        /// <summary>
+        /// Its look was built before, or failed to; it is too small to show (<see cref="IsTiny"/>); nothing is left to do for its asset
+        /// (<see cref="Prepare"/>).
+        /// </summary>
+        public bool Known, Tiny, Ready;
+        /// <summary>
+        /// It is beyond the draw distance or hidden, has a portrait, and cannot show (<see cref="Live.OffScreen"/>).
+        /// </summary>
+        public bool Far, Portrait, OffScreen;
+    }
+
+    /// <summary>
+    /// A live character's place: its index in the draw list, where its bones, parts and attach matrices start, and whether a code mod wants it posed.
+    /// </summary>
+    readonly record struct Entry(int Item, int BoneBase, int PartBase, int AttachBase, bool Forced);
+
+    /// <summary>
+    /// How many chunks of <see cref="ChunkCharacters"/> hold <paramref name="count"/> characters.
+    /// </summary>
+    static int ChunksOf(int count) => (count + ChunkCharacters - 1) / ChunkCharacters;
+
+    /// <summary>
+    /// Looks up chunk <paramref name="c"/> of the draw list's <paramref name="count"/> entries (any thread).
+    /// </summary>
+    void FindChunk(int c, int count, Vector3 eye, float reach)
+    {
+        var items = CollectionsMarshal.AsSpan(Draws.Items);
+        int to = Math.Min(count, (c + 1) * ChunkCharacters);
+        for (int i = c * ChunkCharacters; i < to; i++) Find(in items[i], ref _found[i], eye, reach);
+    }
+
+    /// <summary>
+    /// Looks an entry of the draw list up: its asset, whether it is too small to show (Meitou's choice, docs/character-renderer.md "Tiny characters":
+    /// no build, pose or draw; the simulation and the host's lists still hold it), and once its asset is ready its measures. Any thread: changes
+    /// <paramref name="f"/> alone.
+    /// </summary>
+    void Find(in CharacterInstance inst, ref Found f, Vector3 eye, float reach)
+    {
+        f = default;
+        f.Known = _assets.TryGetValue(inst.Appearance, out f.Asset);
+        f.Tiny = IsTiny(in inst, eye, f.Asset);
+        if (f.Tiny || f.Asset is not { } asset) return;
+
+        f.Ready = inst.FreezeFrom is null && inst.BlendFrom is null && !asset.Blending && (inst.Build is not { } build || HasBuild(asset, build));
+        if (f.Ready) Measure(in inst, asset, ref f, eye, reach);
+    }
+
+    /// <summary>
+    /// What <see cref="Find"/> could not do for an entry on the jobs: its asset built, its held bones taken, its body build and glide applied. False
+    /// when it is not drawn. Render thread.
+    /// </summary>
+    bool Prepare(in CharacterInstance inst, ref Found f, Vector3 eye, float reach, ref int built, ref double buildMs)
+    {
+        // Another entry may have built the same look since.
+        if (!f.Known && !_assets.TryGetValue(inst.Appearance, out f.Asset))
+            f.Asset = BuildAsset(in inst, eye, reach * inst.DrawDistanceScale, ref built, ref buildMs);
+        if (f.Asset is not { } asset || inst.FreezeFrom is { } freezeFrom && !Freeze(inst.Key, freezeFrom, asset)) return false;
+
+        if (inst.Build is { } build) ApplyBuild(asset, build);
+        if (inst.BlendFrom is { } blendFrom && inst.Blend < 1 && _assets.TryGetValue(blendFrom, out var fromAsset) && fromAsset is not null)
+            ApplyBlend(asset, fromAsset, inst.Blend);
+        else RestoreBlend(asset);
+
+        Measure(in inst, asset, ref f, eye, reach);
+        return true;
+    }
+
+    /// <summary>
+    /// The character's bounding sphere and size on screen, whether it is within reach and whether it can show, and what is kept of it. Any thread:
+    /// changes <paramref name="f"/> alone.
+    /// </summary>
+    void Measure(in CharacterInstance inst, CharacterAsset asset, ref Found f, Vector3 eye, float reach)
+    {
+        f.Scale = inst.Scale > 0 ? inst.Scale : 1;
+        f.Centre = inst.Position + new Vector3(0, asset.Height * 0.5f * f.Scale, 0);
+        f.Radius = asset.Radius * f.Scale;
+
+        // FUN_1405c9f60: the position's distance, skipped for a gigantic race.
+        float distance = Vector3.Distance(eye, f.Centre);
+        f.Far = inst.Hidden || distance - f.Radius > reach * inst.DrawDistanceScale
+            || inst.DrawDistanceScale <= 1 && Vector3.DistanceSquared(eye, inst.Position) > reach * reach;
+        f.Portrait = _portraitKeys.Contains(inst.Key);
+        if (f.Far && !f.Portrait && !inst.FullRatePresentation) return;
+
+        f.Pixels = 2 * f.Radius * _viewPixelsPerRadian / MathF.Max(1, distance);
+        f.State = _states.GetValueOrDefault(inst.Key);
+        f.OffScreen = f.State is not { Frozen: true } && !f.Portrait && !Shown(f.Centre, f.Radius);
+    }
+
+    /// <summary>
+    /// Gives the draw list's entry <paramref name="item"/> the next place in the live list (<see cref="_entries"/>), its bones and parts starting at
+    /// <paramref name="bones"/> and <paramref name="parts"/>, which move on past them. Render thread.
+    /// </summary>
+    void Enlist(int item, in CharacterInstance inst, ref Found f, ref int bones, ref int parts)
+    {
+        var asset = f.Asset!;
+        if (f.State is null && !_states.TryGetValue(inst.Key, out f.State)) _states[inst.Key] = f.State = new CharState();
+
+        bool forced = PoseModifiers is { Any: true } mods && !f.State.Frozen && mods.NeedsRepose(inst.Key);
+        _entries[_characterCount] = new Entry(item, bones, parts, _attachCount, forced);
+        bones += asset.PaletteCount;
+        parts += asset.Parts.Count;
+        _attachCount += asset.AttachCount;
+
+        if (!f.OffScreen)
+        {
+            _onScreen++;
+            if (PoseInterval(f.Pixels) == 1) _fullRates.Add(f.Pixels);
+        }
+
+        if (inst.World is null && inst.Anchor is not null)
+        {
+            _anchored.Add(_characterCount);
+            f.State.AnchorDue = _updateStamp;
+        }
+
+        _characterCount++;
+    }
+
+    /// <summary>
+    /// Whether this update thins the poses out (from <see cref="ThinFromCharacters"/> characters <paramref name="inWorld"/> on), and how large the
+    /// <see cref="FullRateBudget"/>th largest on screen is: those smaller take the second rate at most.
+    /// </summary>
+    void ThinPoses(int inWorld)
+    {
+        _thinned = inWorld >= ThinFromCharacters;
+        _fullRatePixels = 0;
+        if (_fullRates.Count <= FullRateBudget) return;
+
+        _fullRates.Sort();
+        _fullRatePixels = FullRateBudget > 0 ? _fullRates[^FullRateBudget] : float.PositiveInfinity;
+    }
+
+    /// <summary>
+    /// The character's missing asset, built now when it is wanted (at most <see cref="LoadBudget"/> a frame, within the build budget); null when
     /// it is not built (deferred, not wanted, over budget, or a failed build).
     /// </summary>
-    CharacterAsset? AssetFor(in CharacterInstance inst, Vector3 eye, float reach, ref int built, ref double buildMs)
+    CharacterAsset? BuildAsset(in CharacterInstance inst, Vector3 eye, float reach, ref int built, ref double buildMs)
     {
-        if (_assets.TryGetValue(inst.Appearance, out var asset)) return asset;
         if (!BuildsLook(inst, eye, reach)) return null;
 
         // Interactive: the files are read and the meshes prepared on a worker first (CharacterContent.Fetched), then a few a frame are uploaded.
@@ -1482,7 +1760,7 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         if (LoadBudget > 0 && (!_content.Fetched(inst.Appearance) || overBudget)) return null;
 
         long buildStart = Stopwatch.GetTimestamp();
-        asset = _content.Build(inst.Appearance);
+        var asset = _content.Build(inst.Appearance);
         buildMs += Stopwatch.GetElapsedTime(buildStart).TotalMilliseconds;
         _assets[inst.Appearance] = asset;
         if (asset is null)
@@ -1507,7 +1785,7 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     /// </summary>
     readonly Dictionary<string, float> _bodyHeights = [];
     /// <summary>
-    /// The characters culled as tiny in the last update and in this one (swapped each update), for the hysteresis of <see cref="CullTiny"/>.
+    /// The characters left out as tiny in the last update and in this one (swapped each update), for the hysteresis of <see cref="IsTiny"/>.
     /// </summary>
     HashSet<long> _tinyBefore = [], _tinyNow = [];
 
@@ -1517,9 +1795,9 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     /// ahead), and none under a game's loading screen (it waits for their looks, <see cref="LoadingFocus"/>). Without a built asset the body mesh's
     /// known height is used.
     /// </summary>
-    bool CullTiny(in CharacterInstance inst, Vector3 eye, CharacterAsset? asset)
+    bool IsTiny(in CharacterInstance inst, Vector3 eye, CharacterAsset? asset)
     {
-        if (!_viewKnown || LoadingFocus is not null || inst.FullRateAnimation || inst.Hidden || _portraitKeys.Contains(inst.Key))
+        if (!_viewKnown || LoadingFocus is not null || inst.FullRatePresentation || inst.FullRateAnimation || inst.Hidden || _portraitKeys.Contains(inst.Key))
             return false;
         float height = asset?.Height ?? (inst.Appearance.BodyMesh is { Length: > 0 } body && _bodyHeights.TryGetValue(body, out var h) ? h : 0);
         if (height <= 0) return false;
@@ -1527,42 +1805,41 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         float distance = MathF.Max(1, Vector3.Distance(eye, inst.Position));
         float pixels = height * scale * _viewPixelsPerRadian / distance;
         if (pixels >= (_tinyBefore.Contains(inst.Key) ? TinyOff : TinyOn)) return false;
-        if (asset is null && (Ahead is not null || Kept.Count > 0)) return false;
-        _tinyNow.Add(inst.Key);
-        return true;
+        return asset is not null || Ahead is null && Kept.Count == 0;
     }
 
     /// <summary>
-    /// A new live entry for the character (<paramref name="far"/>: drawn for its portrait only), its state brought up to date.
+    /// Fills live character <paramref name="n"/> from the draw list and what the gather found of it, brings what is kept of it up to date and decides
+    /// whether it is posed. Any thread, one at a time for a character: changes its own entries alone.
     /// </summary>
-    ref Live AddLive(in CharacterInstance inst, CharacterAsset asset, Vector3 centre, float scale, bool far, Vector3 eye)
+    ref Live Enter(int n)
     {
-        if (_liveCount == _live.Length) Array.Resize(ref _live, _liveCount * 2);
-        ref var l = ref _live[_liveCount++];
+        ref readonly var entry = ref _entries[n];
+        ref readonly var inst = ref CollectionsMarshal.AsSpan(Draws.Items)[entry.Item];
+        ref readonly var f = ref _found[entry.Item];
+        ref var l = ref _live[n];
+        var asset = f.Asset!;
+
         l.Asset = asset;
-        (l.Key, l.PortraitOnly) = (inst.Key, far);
+        (l.Key, l.PortraitOnly) = (inst.Key, f.Far);
         (l.SceneCharacter, l.HideHeadInView) = (inst.SceneCharacter, inst.HideHeadInView);
-        l.World = WorldOf(in inst, asset, scale);
-        (l.Anchor, l.Scale) = (inst.World is null ? inst.Anchor : null, scale);
+        l.UpperBodyTechniques = inst.UpperBodyTechniques;
+        l.World = WorldOf(in inst, asset, f.Scale);
+        (l.Anchor, l.Scale) = (inst.World is null ? inst.Anchor : null, f.Scale);
         (l.WeaponDrawn, l.RangedDrawn, l.BackDrawn, l.Shots, l.Bolts) = (inst.WeaponDrawn, inst.RangedDrawn, inst.BackDrawn, inst.Shots, inst.Bolts);
         (l.WeaponsHidden, l.HeadPitch, l.UnitMovement, l.IsPlayer) = (inst.WeaponsHidden, inst.HeadPitch, inst.UnitMovement, inst.IsPlayer);
         l.Lowering = Lowering(in inst, asset);
         l.Ik = inst.World is not null || inst.Anchor is not null ? CharacterIkMode.None : inst.Ik;
         (l.Mouth, l.BoneMeshes) = (inst.Mouth, inst.BoneMeshes);
-        l.Centre = centre;
-        l.Radius = asset.Radius * scale;
-        l.AttachBase = _attachCount;
-        _attachCount += asset.AttachCount;
+        (l.Centre, l.Radius, l.Pixels) = (f.Centre, f.Radius, f.Pixels);
+        (l.BoneBase, l.PartBase, l.AttachBase) = (entry.BoneBase, entry.PartBase, entry.AttachBase);
         l.Bones = inst.Bones;
         l.Blood = l.WornBlood = inst.Blood;
-        l.Pixels = 2 * l.Radius * _viewPixelsPerRadian / MathF.Max(1, Vector3.Distance(eye, centre));
-        l.LayerStart = _layerCount;
-        l.LayerCount = 0;
-        Track(ref l, in inst, asset, far);
-        if (l.Anchor is null) return ref l;
+        (l.GearColour, l.GearAmounts) = (0, 0);
+        (l.Poses, l.Placed, l.Dressed) = (inst.Poses, false, false);
 
-        _anchored.Add(_liveCount - 1);
-        l.State.AnchorDue = _updateStamp;
+        Track(ref l, n, in inst, in f);
+        l.Repose = Reposes(in l, entry.Forced);
         return ref l;
     }
 
@@ -1600,14 +1877,14 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     /// <summary>
     /// The character's kept state brought up to date, and whether it must be posed this frame and whether it can show.
     /// </summary>
-    void Track(ref Live l, in CharacterInstance inst, CharacterAsset asset, bool far)
+    void Track(ref Live l, int n, in CharacterInstance inst, in Found f)
     {
-        if (!_states.TryGetValue(inst.Key, out var state)) _states[inst.Key] = state = new CharState();
-        state.Seen = _updateStamp;
+        var (asset, state, far) = (f.Asset!, f.State!, f.Far);
+        (state.Seen, state.Live) = (_updateStamp, n);
         l.State = state;
         var room = !far ? InteriorObjects?.InteriorAt(l.Centre, ref state.Interior) : null;
         bool interior = room is not null && CoveredIn(room, l.Centre, state);
-        l.Interior = interior;
+        (l.Interior, l.InCutRoom) = (interior, room is not null && InteriorObjects!.CutsItsGround(room));
         l.ClosedInterior = interior && InteriorObjects is { AllFloors: false } io && !io.InteriorView.ContainsKey(room!.PlacementId);
 
         bool newAsset = !ReferenceEquals(state.Asset, asset);
@@ -1618,28 +1895,25 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         if (far)
         {
             l.Soak = 0;
-            (l.GearColour, l.GearAmounts) = (0, 0);
             l.Glow = null;
             l.Surface = null;
         }
         else
         {
             Soaked(ref l, state);
-            WeaponBloodOf(ref l);
             GlowOf(ref l);
             l.Surface = SurfaceValues.Count > 0 ? SurfaceValues.GetValueOrDefault(l.Key) : null;
-            WornStainOf(ref l);
         }
 
         // A moving ragdoll is posed every frame: its bones move by physics, not by a clip the thinning could thin out (a frozen one hands over the
         // same bones). A new asset (other gear, another rig) is posed at once: its parts' attach matrices and its arrays' sizes come from it. The
-        // rest are thinned by their size on screen after the gather (ChooseReposes).
+        // rest are thinned by their size on screen (Reposes).
         l.Frozen = state.Frozen;
         bool newRagdollPose = inst.Bones is not null && !ReferenceEquals(inst.Bones, state.PosedRagdoll);
         l.MustPose = !l.Frozen && (inst.FullRateAnimation || newRagdollPose || state.Posed < 0 || newAsset);
 
         // Off screen: no pose but the first one of an asset (its palette's size); back on screen: posed now, without motion from the held palette.
-        l.OffScreen = !l.Frozen && !_portraitKeys.Contains(inst.Key) && !Shown(l.Centre, l.Radius);
+        l.OffScreen = f.OffScreen;
         l.Snap = !l.OffScreen && state.OffScreen;
         if (l.OffScreen) l.MustPose = !l.Frozen && (inst.FullRatePresentation || state.Posed < 0 || newAsset);
         else if (inst.FullRatePresentation) l.MustPose = !l.Frozen;
@@ -1664,78 +1938,66 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
 
     /// <summary>
     /// The character's fixed posture layers (enabled at body creation in the original, so first in Ogre's enabled state list), then the animation
-    /// layers the character plays this frame.
+    /// layers it plays this frame. Any thread; the span holds until the thread's next call.
     /// </summary>
-    void AddLayers(ref Live l, in CharacterInstance inst)
+    ReadOnlySpan<ActiveLayer> LayersOf(in Live l)
     {
-        var asset = l.Asset;
-        var rig = asset.Rig;
-        foreach (var (def, time) in asset.Fixed) AddLayer(new ActiveLayer(def, time, 1));
+        var layers = s_layers ??= [];
+        layers.Clear();
+        foreach (var (def, time) in l.Asset.Fixed) layers.Add(new ActiveLayer(def, time, 1));
+        if (l.Poses is not { } poses) return CollectionsMarshal.AsSpan(layers);
 
-        if (inst.Poses is { } poses)
+        for (int p = 0; p < poses.Count; p++)
         {
-            for (int p = 0; p < poses.Count; p++)
-            {
-                var pose = poses[p];
-                if (rig.Layer(_content.Database, pose.Animation, pose.RecordId, asset.Animal) is { } def)
-                    AddLayer(new ActiveLayer(inst.UpperBodyTechniques ? def.UpperBodyAttack ?? def : def, pose.Time, pose.Weight) { Loops = pose.Loops });
-            }
+            var pose = poses[p];
+            if (LayerOf(l.State, l.Asset, p, in pose) is { } def)
+                layers.Add(new ActiveLayer(l.UpperBodyTechniques ? def.UpperBodyAttack ?? def : def, pose.Time, pose.Weight) { Loops = pose.Loops });
         }
 
-        l.LayerCount = _layerCount - l.LayerStart;
+        return CollectionsMarshal.AsSpan(layers);
     }
 
     /// <summary>
-    /// Which characters are posed this frame: all that can show while fewer than <see cref="ThinFromCharacters"/> are in the world; else thinned by
-    /// their size on screen, the largest first (they keep the full rate up to the budget, the rest at least the second rate).
+    /// The layer of entry <paramref name="p"/> of the character's poses: the one kept from its last pose while it names the same clip, else looked up
+    /// on the rig (null: the skeleton has no such animation).
     /// </summary>
-    void ChooseReposes()
+    LayerDef? LayerOf(CharState state, CharacterAsset asset, int p, in CharacterPose pose)
     {
-        var poseMods = PoseModifiers is { Any: true } pm ? pm : null;
-        int inWorld = 0;
-        for (int i = 0; i < _liveCount; i++) if (!_live[i].PortraitOnly) inWorld++;
-        if (inWorld < ThinFromCharacters)
-        {
-            for (int i = 0; i < _liveCount; i++)
-            {
-                ref var l = ref _live[i];
-                bool force = ModWantsRepose(in l, poseMods);
-                l.Repose = !l.Frozen && (!l.OffScreen || l.MustPose || force);
-            }
-            return;
-        }
+        if (!ReferenceEquals(state.LayersRig, asset.Rig)) (state.LayersRig, state.Layers) = (asset.Rig, []);
+        if (p >= state.Layers.Length) Array.Resize(ref state.Layers, Math.Max(p + 1, 4));
 
-        if (_thinOrder.Length < _liveCount) _thinOrder = new int[Math.Max(_liveCount, _thinOrder.Length * 2)];
-        for (int i = 0; i < _liveCount; i++) _thinOrder[i] = i;
-        var order = _thinOrder.AsSpan(0, _liveCount);
-        var lives = _live;
-        order.Sort((a, b) => lives[b].Pixels.CompareTo(lives[a].Pixels));
-
-        int full = 0;
-        foreach (int i in order)
-        {
-            ref var l = ref _live[i];
-            bool force = ModWantsRepose(in l, poseMods);
-            if (l.OffScreen)
-            {
-                l.Repose = l.MustPose || force;
-                continue;
-            }
-            int interval = PoseInterval(l.Pixels);
-            if (interval == 1 && full++ >= FullRateBudget) interval = 2;
-
-            // In time, not frames (a slow frame rate must not thin the poses out further): a new pose each time the character's own clock enters a
-            // new period.
-            double phase = unchecked((ulong)l.Key * 0x9E3779B97F4A7C15UL) / 18446744073709551616.0;
-            long bucket = interval == 1 ? _updateStamp : (long)Math.Floor(_poseSeconds * PoseRateHz / interval + phase);
-            l.Repose = !l.Frozen && (l.MustPose || force || bucket != l.State.PoseBucket);
-            l.State.PoseBucket = bucket;
-        }
+        ref var kept = ref state.Layers[p];
+        if (!ReferenceEquals(kept.Animation, pose.Animation) || !ReferenceEquals(kept.RecordId, pose.RecordId))
+            kept = (pose.Animation, pose.RecordId, asset.Rig.Layer(_content.Database, pose.Animation, pose.RecordId, asset.Animal));
+        return kept.Def;
     }
 
     /// <summary>
-    /// The frame's bone palettes (and, with motion, last frame's), each character posed or its held palette copied in parallel, then its parts
-    /// placed.
+    /// Whether the character is posed this frame, its last palette held otherwise: every one that can show while fewer than
+    /// <see cref="ThinFromCharacters"/> are in the world, else one that must be (<see cref="Live.MustPose"/>, <paramref name="forced"/>: a code mod
+    /// wants it) or is due by its size on screen (<see cref="ThinPoses"/>).
+    /// </summary>
+    bool Reposes(in Live l, bool forced)
+    {
+        bool must = l.MustPose || forced;
+        if (!_thinned) return !l.Frozen && (!l.OffScreen || must);
+        if (l.OffScreen) return must;
+
+        int interval = PoseInterval(l.Pixels);
+        if (interval == 1 && l.Pixels < _fullRatePixels) interval = 2;
+
+        // In time, not frames (a slow frame rate must not thin the poses out further): a new pose each time the character's own clock enters a
+        // new period.
+        double phase = unchecked((ulong)l.Key * 0x9E3779B97F4A7C15UL) / 18446744073709551616.0;
+        long bucket = interval == 1 ? _updateStamp : (long)Math.Floor(_poseSeconds * PoseRateHz / interval + phase);
+        bool due = bucket != l.State.PoseBucket;
+        l.State.PoseBucket = bucket;
+        return !l.Frozen && (must || due);
+    }
+
+    /// <summary>
+    /// The live characters filled in and brought up to date (<see cref="Enter"/>) and the frame's bone palettes (and, with motion, last frame's):
+    /// each character posed or its held palette copied in parallel, then its parts placed.
     /// </summary>
     void PoseLive(Vector3 eye, int boneTotal, int partTotal)
     {
@@ -1748,10 +2010,15 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         nint previousPointer = (nint)_previousBones.Pointer;
         bool motion = Motion;
         if (_partFrames.Length < partTotal) _partFrames = new PartFrame[Math.Max(partTotal, _partFrames.Length * 2)];
-        int chunks = (_liveCount + ChunkCharacters - 1) / ChunkCharacters;
-        OnJobs(chunks, _liveCount + Posed * ReposeWork, c => PoseChunk(c, bonePointer, previousPointer, motion, eye));
-        PlaceAnchored(eye, motion);
         (_partStamp, _partOrigin, _partMotion) = (_updateStamp, eye, motion);
+        _partsChanged.Begin(_characterCount);
+        _withMeshes.Begin(_characterCount);
+        _withLamps.Begin(_characterCount);
+
+        _posed = 0;
+        OnJobs(ChunksOf(_characterCount), _characterCount + _onScreen * ReposeWork, c => PoseChunk(c, bonePointer, previousPointer, motion));
+        BloodyGear();
+        PlaceAnchored();
         _paletteFrame = Gpu.Frame.Number;
         LastPoseMs = watch.Elapsed.TotalMilliseconds;
     }
@@ -1759,21 +2026,37 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     /// <summary>
     /// Chunk <paramref name="c"/>'s characters (<see cref="ChunkCharacters"/> each), one after another (any thread).
     /// </summary>
-    void PoseChunk(int c, nint bonePointer, nint previousPointer, bool motion, Vector3 eye)
+    void PoseChunk(int c, nint bonePointer, nint previousPointer, bool motion)
     {
-        int to = Math.Min(_liveCount, (c + 1) * ChunkCharacters);
-        for (int i = c * ChunkCharacters; i < to; i++) PoseOne(ref _live[i], bonePointer, previousPointer, motion, eye);
+        int to = Math.Min(_characterCount, (c + 1) * ChunkCharacters), posed = 0;
+        for (int n = c * ChunkCharacters; n < to; n++)
+        {
+            ref var l = ref Enter(n);
+            PoseOne(ref l, bonePointer, previousPointer, motion);
+            Mark(n, in l);
+            if (l.Repose) posed++;
+        }
+
+        Interlocked.Add(ref _posed, posed);
+    }
+
+    /// <summary>
+    /// Notes live character <paramref name="n"/> for the steps on the render thread that need only a few of a crowd. Any thread.
+    /// </summary>
+    void Mark(int n, in Live l)
+    {
+        var state = l.State;
+        if (state.MaterialWalk != _materialWalk || state.MaterialParts != PartsShown(in l)) _partsChanged.Add(n);
+        if (HasMeshes(in l, state)) _withMeshes.Add(n);
+        if (l.Asset.Lamps.Count > 0 && !l.PortraitOnly) _withLamps.Add(n);
     }
 
     /// <summary>
     /// One character's palette: posed again when it reposes (its attach points and lamps too), then copied into the frame's palettes.
     /// </summary>
-    void PoseOne(ref Live l, nint bonePointer, nint previousPointer, bool motion, Vector3 eye)
+    void PoseOne(ref Live l, nint bonePointer, nint previousPointer, bool motion)
     {
         var asset = l.Asset;
-        if (asset.IsIcon) return;   // no rig, so no range in the palettes (GatherIcons gives it no bones)
-        var rig = asset.Rig;
-
         var state = l.State;
         if (l.Repose) Repose(ref l, state);
 
@@ -1786,7 +2069,11 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
                 new Span<Matrix4x4>((byte*)previousPointer + (long)l.BoneBase * 64, asset.PaletteCount));
             if (!l.Repose) state.Attach.CopyTo(state.PreviousAttach, 0);
         }
-        if (!l.PortraitOnly && l.Anchor is null) PlaceParts(in l, eye, motion);
+
+        TakeContactsNear(in l, state);
+
+        // One out of view is placed when a view asks for it after all (a far shadow cascade): most of a crowd behind the camera never is.
+        if (!l.PortraitOnly && !l.OffScreen && l.Anchor is null) Place(ref l);
     }
 
     /// <summary>
@@ -1805,7 +2092,7 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     /// is drawn), then their parts. A carrier that is anchored itself is placed first. One whose carrier is not drawn in the world this update, or
     /// lacks the bone, stays where the draw list put it.
     /// </summary>
-    void PlaceAnchored(Vector3 eye, bool motion)
+    void PlaceAnchored()
     {
         for (int pass = 0; pass < AnchorDepth; pass++)
         {
@@ -1819,7 +2106,7 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
 
                 if (carrier is not null && NodeOn(carrier, l.Anchor.Value) is var (position, rotation)) MoveTo(ref l, position, rotation);
                 l.State.AnchorDue = -1;
-                if (!l.PortraitOnly) PlaceParts(in l, eye, motion);
+                if (!l.PortraitOnly) Place(ref l);
             }
         }
     }
@@ -1879,12 +2166,12 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         var bones = poseMods is null ? l.Bones : poseMods.ResolveBonePose(in poseContext, l.Bones);
 
         var scratch = rig.Rent();
-        scratch.PoseDerived(asset.Shape, _layers.AsSpan(l.LayerStart, l.LayerCount), bones, (l.HeadPitch * 0.4f, l.HeadPitch * 0.6f),
+        scratch.PoseDerived(asset.Shape, LayersOf(in l), bones, (l.HeadPitch * 0.4f, l.HeadPitch * 0.6f),
             l.UnitMovement);
         if (!l.PortraitOnly)
         {
             CharacterIk.Solve(scratch, rig, asset.Shape, asset, in l.World, l.Scale, l.Lowering, asset.Height, l.Pixels, l.Ik, bones, snap,
-                _motionSeconds, _ikGround, state.Ik);
+                _motionSeconds, _ikGround, state.Ik, l.InCutRoom);
         }
         scratch.WriteSkin(state.Bones);
         foreach (var part in asset.Parts)
@@ -1913,12 +2200,6 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         state.Posed = _updateStamp;
         state.PosedRagdoll = bones;
     }
-
-    /// <summary>
-    /// Whether a code mod's pose modifier keeps the unfrozen character <paramref name="l"/> posing this frame
-    /// (<see cref="IPoseModifier.NeedsRepose"/>).
-    /// </summary>
-    static bool ModWantsRepose(in Live l, ModPoseModifiers? mods) => mods is not null && !l.Frozen && mods.NeedsRepose(l.Key);
 
     /// <summary>
     /// What the pose modifiers are told of character <paramref name="l"/> being posed on <paramref name="rig"/>.
@@ -2028,21 +2309,46 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     }
 
     /// <summary>
-    /// The materials of the parts shown in range: their texture needs offered (<see cref="OfferTextureNeeds"/>), then each record written again only
-    /// when something it reads changed (materialEpoch, or the material's own fields), and uploaded into the material table (CharacterMaterialTable)
-    /// only when it came out different or the material has no slot.
+    /// The materials of the parts shown in range: their texture needs offered when they are due (<see cref="OfferTextureNeeds"/>), then each record
+    /// written again only when something it reads changed (materialEpoch, or the material's own fields), and uploaded into the material table
+    /// (CharacterMaterialTable) only when it came out different or the material has no slot. With nothing changed since the last whole walk, only the
+    /// characters that show other parts than then are looked at (every part of thousands of characters was over 10 ms a frame).
     /// </summary>
     void WriteMaterials(Vector3 eye)
     {
-        CollectSlotParts(eye);
-        bool turned = PrewarmCone.TurnedPastRescan(EyeForward, _lastBudgetForward);
-        if (_budget.Due || turned)
+        if (_budget.Due || PrewarmCone.TurnedPastRescan(EyeForward, _lastBudgetForward))
         {
             _lastBudgetForward = EyeForward;
-            OfferTextureNeeds();
+            OfferTextureNeeds(eye);
             _budget.Commit(_content.Textures);
         }
 
+        AdvanceMaterialEpoch();
+        bool whole = WalkIsOld();
+        CollectSlotParts(whole);
+        if (whole) _materialWalked = (_updateStamp, _materialEpoch, PartMaterial.StaleMarks);
+
+        var table = _content.Materials;
+        table.BeginFrame();
+        if (_updateStamp % 120 == 0) table.Sweep(_updateStamp - CharacterMaterialTable.IdleUpdates);
+
+        CharacterMaterialRecord record = default;
+        foreach (var part in _slotParts) WriteMaterial(table, part.Material, ref record);
+        table.Flush();
+    }
+
+    /// <summary>
+    /// Whether some record may be out of date though its character shows what it did at the last whole walk: a new epoch, a material marked stale, or
+    /// the walk so long ago that the table would retire the slots.
+    /// </summary>
+    bool WalkIsOld() => _materialWalked.Epoch != _materialEpoch || _materialWalked.StaleMarks != PartMaterial.StaleMarks
+        || _updateStamp - _materialWalked.Stamp >= MaterialWalkUpdates;
+
+    /// <summary>
+    /// Starts a new material epoch when something every record reads changed (<see cref="_materialInputs"/>, the colourise setting).
+    /// </summary>
+    void AdvanceMaterialEpoch()
+    {
         bool colouriseAll = ItemColours.ColouriseAll;
         if (colouriseAll != _colouriseAll)
         {
@@ -2054,98 +2360,150 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         var inputs = (_content.Textures.Version, textureBias: _textureBias, textureStandIn: _textureStandIn, Gpu.Samplers.Generation,
             VisibilityOn);
         if (inputs != _materialInputs) (_materialInputs, _materialEpoch) = (inputs, _materialEpoch + 1);
-        var table = _content.Materials;
-        table.BeginFrame();
-        if (_updateStamp % 120 == 0) table.Sweep(_updateStamp - CharacterMaterialTable.IdleUpdates);
-
-        CharacterMaterialRecord record = default;
-        for (int s = 0; s < _slotParts.Count; s++)
-        {
-            var m = _slotParts[s].Material;
-            m.SlotUsed = _updateStamp;
-            if (m.RecordEpoch != _materialEpoch)
-            {
-                Write(m, ref record);
-                m.RecordEpoch = _materialEpoch;
-                if (m.Slot >= 0 && SameRecord(in record, in m.Record)) continue;
-                m.Record = record;
-                table.Place(m);
-            }
-            else if (m.Slot < 0) table.Place(m);
-        }
-        table.Flush();
     }
 
     /// <summary>
-    /// The parts this update draws of the live characters (<see cref="_slotParts"/>, each once), with their nearest distance from
-    /// <paramref name="eye"/>: the ones shown in the world and the ones a portrait shows instead.
+    /// Writes <paramref name="m"/>'s record when it is of an older epoch, and places it in the table when it came out different or has no slot.
+    /// <paramref name="record"/> is scratch.
     /// </summary>
-    void CollectSlotParts(Vector3 eye)
+    void WriteMaterial(CharacterMaterialTable table, PartMaterial m, ref CharacterMaterialRecord record)
+    {
+        m.SlotUsed = _updateStamp;
+        if (m.RecordEpoch == _materialEpoch)
+        {
+            if (m.Slot < 0) table.Place(m);
+            return;
+        }
+
+        Write(m, ref record);
+        m.RecordEpoch = _materialEpoch;
+        if (m.Slot >= 0 && SameRecord(in record, in m.Record)) return;
+
+        m.Record = record;
+        table.Place(m);
+    }
+
+    /// <summary>
+    /// What decides which of a character's parts are shown, in the world and in a portrait (<see cref="ShowsNow"/>, <see cref="ShowsInPortrait"/>),
+    /// and its materials' own setting (<see cref="PartMaterial.IsPlayer"/>).
+    /// </summary>
+    readonly record struct ShownParts(CharacterAsset? Asset, bool WeaponDrawn, bool RangedDrawn, bool BackDrawn, bool WeaponsHidden, int Shots,
+        bool Portrait, bool IsPlayer, int StudioWeapon);
+
+    /// <summary>
+    /// What the character <paramref name="l"/> shows this update.
+    /// </summary>
+    ShownParts PartsShown(in Live l) => new(l.Asset, l.WeaponDrawn, l.RangedDrawn, l.BackDrawn, l.WeaponsHidden, l.Shots,
+        _portraitKeys.Contains(l.Key), l.IsPlayer, PreviewStudio.DrawnWeapon);
+
+    /// <summary>
+    /// The parts this update draws of the live characters into <see cref="_slotParts"/>, each once: of all the characters when
+    /// <paramref name="whole"/>, else of those that show other parts than at the last whole walk or were not in it (<see cref="Mark"/>); the icons'
+    /// always.
+    /// </summary>
+    void CollectSlotParts(bool whole)
     {
         _slotParts.Clear();
-        bool hasForward = PrewarmCone.HasForward(EyeForward);
-        for (int i = 0; i < _liveCount; i++)
+        if (whole)
         {
-            ref var l = ref _live[i];
-            float distance = Vector3.Distance(eye, l.Centre);
-            bool portrait = _portraitKeys.Contains(l.Key);
-            bool inPrewarm = portrait || !hasForward || PrewarmCone.Contains(l.Centre, l.Radius, eye, EyeForward);
-            bool closedFar = !portrait && l.ClosedInterior && distance > PrewarmCone.CloseBubble;
+            _materialWalk++;
+            for (int n = 0; n < _characterCount; n++) CollectParts(ref _live[n]);
+        }
+        else
+        {
+            foreach (int n in _partsChanged.InOrder()) CollectParts(ref _live[n]);
+        }
 
-            // A portrait shows the weapon stowed whatever is in the hands (ShowsInPortrait): a part drawn without being listed here has a stale
-            // record, or none (slot -1). The stage's character is listed too, though drawn as in the world.
-            bool still = l.WeaponDrawn && portrait;
-            foreach (var part in l.Asset.Parts)
+        for (int n = _characterCount; n < _liveCount; n++) CollectParts(ref _live[n]);
+    }
+
+    /// <summary>
+    /// The parts drawn of <paramref name="l"/> into <see cref="_slotParts"/>: the ones shown in the world and the ones a portrait shows instead.
+    /// </summary>
+    void CollectParts(ref Live l)
+    {
+        var shows = PartsShown(in l);
+        if (l.State is { } state) (state.MaterialWalk, state.MaterialParts) = (_materialWalk, shows);   // an icon has none
+
+        foreach (var part in l.Asset.Parts)
+        {
+            if (!ShowsAnywhere(part, in l, shows.Portrait)) continue;
+
+            if (part.Material.IsPlayer != l.IsPlayer)
             {
-                bool shown = ShowsNow(part, in l)
-                    || still && ShowsInPortrait(part, in l);
-                if (!shown) continue;
-                if (part.Material.IsPlayer != l.IsPlayer)
-                {
-                    part.Material.IsPlayer = l.IsPlayer;
-                    part.Material.RecordEpoch = 0;
-                }
-                if (part.MaterialFrame != _updateStamp)
-                {
-                    part.MaterialFrame = _updateStamp;
-                    part.Near = float.PositiveInfinity;
-                    _slotParts.Add(part);
-                }
-                if (inPrewarm && !closedFar) part.Near = Math.Min(part.Near, Math.Max(distance - l.Radius * 0.5f, 0.5f));
+                part.Material.IsPlayer = l.IsPlayer;
+                part.Material.MarkStale();
             }
+
+            if (part.MaterialFrame == _updateStamp) continue;
+
+            part.MaterialFrame = _updateStamp;
+            _slotParts.Add(part);
         }
     }
+
+    /// <summary>
+    /// Whether the part is drawn in the world or in the character's <paramref name="portrait"/>, which shows the weapon stowed whatever is in the hands
+    /// (<see cref="ShowsInPortrait"/>): a part drawn without being listed has a stale record, or none (slot -1). The stage's character is listed too,
+    /// though drawn as in the world.
+    /// </summary>
+    bool ShowsAnywhere(AssetPart part, in Live l, bool portrait) =>
+        ShowsNow(part.Showing, in l) || portrait && l.WeaponDrawn && ShowsInPortrait(part, in l);
 
     /// <summary>
     /// Mip streaming: each texture's nearest user over how large a texel of its part is there; textures load at the size that need allows. Offered on
-    /// the frame the budget commits them (every 500 ms or on a camera turn past 5°), which also marks the textures used (reading the key), long before
-    /// the cache's idle limits; the kept points' looks too. Parts only used strictly behind the 201° pre-warm cone or inside shut buildings offer a
-    /// coarse need so they stay resident without holding full-res mips.
+    /// the frame the budget commits them (every 500 ms or on a camera turn past 5°), which also marks the textures used, long before the cache's idle
+    /// limits; the kept points' looks too. On the jobs: every part of 5,000 characters stopped the render thread for 16 ms, twice a second.
     /// </summary>
-    void OfferTextureNeeds()
+    void OfferTextureNeeds(Vector3 eye)
     {
-        foreach (var part in _slotParts)
-            Offer(part, float.IsFinite(part.Near) ? _budget.Scaled(part.Near, part.UvScale) : 1e6f);
+        OnJobs(ChunksOf(_liveCount), _liveCount * ReposeWork, c => OfferChunk(c, eye));
+
         foreach (var (asset, distance) in _keptLooks)
         {
             float near = Math.Max(Math.Max(distance, KeptViewDistance) - asset.Radius * 0.5f, 0.5f);
-            foreach (var part in asset.Parts)
-                Offer(part, _budget.Scaled(near, part.UvScale));
+            _budget.Note(near, near);
+            foreach (var part in asset.Parts) OfferPart(part, _budget.Need(near, part.UvScale));
         }
 
-        static void Offer(AssetPart part, float need)
+        while (_unloaded.TryDequeue(out var texture)) _ = texture.Key;
+    }
+
+    /// <summary>
+    /// Offers the textures of chunk <paramref name="c"/>'s live characters (any thread). Parts only used strictly behind the 201° pre-warm cone or
+    /// inside shut buildings offer a coarse need, so they stay resident without holding full-res mips.
+    /// </summary>
+    void OfferChunk(int c, Vector3 eye)
+    {
+        bool hasForward = PrewarmCone.HasForward(EyeForward);
+        float nearest = float.PositiveInfinity, farthest = 0;
+        int to = Math.Min(_liveCount, (c + 1) * ChunkCharacters);
+        for (int n = c * ChunkCharacters; n < to; n++)
         {
-            // Negative attachment bias needs finer resident mips as well as biased sampling.
-            need *= MathF.Pow(2, part.Material.MipmapBias);
-            foreach (var t in part.Material.Tex)
-            {
-                if (t is not null)
-                {
-                    t.OfferNow(need);
-                    _ = t.Key;
-                }
-            }
+            ref var l = ref _live[n];
+            bool portrait = _portraitKeys.Contains(l.Key);
+            float distance = Vector3.Distance(eye, l.Centre);
+            bool fine = (portrait || !hasForward || PrewarmCone.Contains(l.Centre, l.Radius, eye, EyeForward))
+                && (portrait || !l.ClosedInterior || distance <= PrewarmCone.CloseBubble);
+
+            float near = Math.Max(distance - l.Radius * 0.5f, 0.5f);
+            if (fine) (nearest, farthest) = (Math.Min(nearest, near), Math.Max(farthest, near));
+            foreach (var part in l.Asset.Parts)
+                if (ShowsAnywhere(part, in l, portrait)) OfferPart(part, fine ? _budget.Need(near, part.UvScale) : 1e6f);
         }
+
+        _budget.Note(nearest, farthest);
+    }
+
+    /// <summary>
+    /// Offers <paramref name="need"/> to the part's textures. Any thread.
+    /// </summary>
+    void OfferPart(AssetPart part, float need)
+    {
+        // Negative attachment bias needs finer resident mips as well as biased sampling.
+        if (part.Material.MipmapBias != 0) need *= MathF.Pow(2, part.Material.MipmapBias);
+        foreach (var texture in part.Material.Tex)
+            if (texture is not null && !texture.OfferShared(need)) _unloaded.Enqueue(texture);
     }
 
     /// <summary>
@@ -2245,15 +2603,6 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     }
 
     /// <summary>
-    /// Appends an animation layer to this frame's layers, growing the array as needed.
-    /// </summary>
-    void AddLayer(in ActiveLayer layer)
-    {
-        if (_layerCount == _layers.Length) Array.Resize(ref _layers, _layerCount * 2);
-        _layers[_layerCount++] = layer;
-    }
-
-    /// <summary>
     /// The bindless index of a texture for this frame's bias; the stand-in when it is null or has no key (<paramref name="present"/> false).
     /// </summary>
     uint Index(WorldTexture? t, out bool present)
@@ -2264,13 +2613,19 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     }
 
     /// <summary>
+    /// Whether <see cref="ApplyBuild"/> has nothing to do for <paramref name="build"/>: an animal has none, else it is applied with its maps.
+    /// </summary>
+    static bool HasBuild(CharacterAsset asset, BodyBuild build) =>
+        asset.Animal || asset.PendingNormals is null && asset.AppliedBuild is { } applied && applied.Near(build);
+
+    /// <summary>
     /// A person's stat-driven body (docs/animation.md "Stat-driven body"), applied when it has changed by more than 0.01: the bone shape and ground
     /// offset with its muscle and starvation, and the body-shaded parts' normal maps (<see cref="CharacterShape.NormalBlend"/>: base, blend and
     /// weight), as <c>FUN_140531820</c> sets them. The maps change once both are resident, so a body is not drawn without one while it loads.
     /// </summary>
     void ApplyBuild(CharacterAsset asset, BodyBuild build)
     {
-        if (asset.Animal) return;
+        if (HasBuild(asset, build)) return;
         if (asset.AppliedBuild is not { } applied || !applied.Near(build))
         {
             asset.AppliedBuild = build;
@@ -2298,7 +2653,7 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
                 part.Material.Tex[CharacterShaders.SlotNormal] = p.Normal;
                 part.Material.Tex[CharacterShaders.SlotBlendNormal] = p.Blend;
                 part.Material.MuscleBlend = p.Weight;
-                part.Material.RecordEpoch = 0;
+                part.Material.MarkStale();
             }
         }
 
@@ -2448,6 +2803,7 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         foreach (var variant in _worldColourVariants.Values) variant.Dispose();
         _portraitProg?.Dispose();
         _prepassProg?.Dispose();
+        _hoverMaskProg.Dispose();
         _depthProg.Dispose();
         _motionProg.Dispose();
         _nativeFrame.Dispose();

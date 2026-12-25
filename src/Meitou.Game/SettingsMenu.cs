@@ -43,7 +43,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// The pages, in their buttons' order (the indices of <see cref="Page"/>).
     /// </summary>
     internal static readonly string[] Pages =
-        ["Display", "Graphics", "Interface", "Controls", "Advanced", "Audio", "Gameplay", "Fixes", "Mods"];
+        ["Display", "Graphics", "Interface", "Controls", "Advanced", "Audio", "Gameplay", "Fixes", "Mods", "Extras"];
     /// <summary>
     /// The Graphics page, the one with tabs (<see cref="GraphicsPages"/>).
     /// </summary>
@@ -60,6 +60,11 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// The MODS page (<see cref="Settings.ModsPage"/>): the loaded mods, each with the settings its code registered.
     /// </summary>
     internal const int ModsPageIndex = 8;
+
+    /// <summary>
+    /// Dedicated destination for the main menu's Extras button.
+    /// </summary>
+    internal const int ExtrasPageIndex = 9;
     /// <summary>
     /// The Graphics tabs: the look tabs, then the quality tabs (<see cref="GraphicsSection"/>).
     /// </summary>
@@ -417,6 +422,16 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         : Page == ControlsPageIndex ? (KeybindOverview.Open ? "controls:overview" : "controls:bindings") : Pages[Page].ToLowerInvariant();
 
     /// <summary>
+    /// Open Extras directly and keep the normal Options entry on a settings page.
+    /// </summary>
+    internal void OpenFromMenu(string widget)
+    {
+        Visible = true;
+        if (widget == "ExtrasButton") Navigate(ExtrasPageIndex);
+        else if (Page == ExtrasPageIndex) Navigate(0);
+    }
+
+    /// <summary>
     /// Switches to a page by name (see <see cref="PageNames"/>); false when there is none.
     /// </summary>
     internal bool TryOpenPage(string name)
@@ -669,11 +684,6 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// Applies a new attackers-per-target setting to the running combat system.
     /// </summary>
     public Action<int?>? AttackSlotsChanged { get; set; }
-
-    /// <summary>
-    /// Applies the late-dodges setting to the running combat system.
-    /// </summary>
-    public Action<bool>? LateDefencesChanged { get; set; }
 
     /// <summary>
     /// Applies the turret gunner facing fix to the running combat system.
@@ -1345,6 +1355,9 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
                 break;
             case 6:
                 GamePages.GameplayRows(result);
+                break;
+            case ExtrasPageIndex:
+                GamePages.ExtrasRows(result);
                 break;
             case 7:
                 GamePages.FixesRows(result);
@@ -2309,8 +2322,6 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         Config.KeepTexturesAtAllSquads = false;
         Config.CharacterFlightSeconds = UserConfig.DefaultFlightSeconds;
         GamePages.AttackSlotsSlider.Set(UserConfig.FaithfulAttackSlots);
-        Config.LateDefences = false;
-        LateDefencesChanged?.Invoke(false);
         Config.KeepRoamers = Config.OffscreenFights = Config.OffscreenHealing = Config.CampaignAncestorsOnce = Config.KeepWild
             = Config.ResidentSchedule = Config.OffscreenOverrides = Config.UnloadedProduction = Config.KeepDowned = true;
         Config.Decapitation = true;
@@ -2385,6 +2396,8 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         Player.BuildingSelection.DeselectBuildings = Config.DeselectBuildings = true;
         Player.BoxSelectInspects = Config.BoxSelectInspects = true;
         Player.AttackMove = Config.AttackMove = true;
+        Config.DisableChristmas = false;
+        Config.DisabledChristmasEffects = UserConfig.DefaultDisabledChristmasEffects;
         Config.LuckyrenMode = false;
         Rendering.Characters.BigHeadMode.Enabled = Config.BigHeadMode = false;
         Rendering.Characters.BigHeadMode.Wobble = Config.BobbleheadWobble = false;
@@ -2409,6 +2422,9 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         Window.ResetPosition();
         Player.ShowNames = Config.ShowNames = true;
         Player.ShowModInformation = Config.ShowModInformation = true;
+        Player.ItemComparison = Config.ItemComparison = false;
+        Player.ItemComparisonDeltas = Config.ItemComparisonDeltas = true;
+        Player.ShowWorldRoads = Config.ShowWorldRoads = false;
         Player.WorldMap.SingleplayerMapPins = Config.SingleplayerMapPins = false;
         Player.PlayerTagRange = Config.PlayerTagRange = UserConfig.DefaultPlayerTagRange;
         Player.PortraitBar.HighlightIdlePortraits = Config.HighlightIdlePortraits = false;
@@ -2658,7 +2674,9 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
             ConfirmTitle = "Return to main menu?";
             Confirmation = Player.HostsServer
                 ? "The server saves the game and stops, and the other players are disconnected."
-                : Player.Viewer.Exists ? "Unsaved progress will be lost." : "";
+                : Player.Viewer.CharactersStayOnLeave
+                ? "Your characters are in combat, near enemies or held captive and will stay in the world if you leave now. Leave anyway?"
+                : Player.Viewer.Exists && Player.Viewer.SeatId == 0 ? "Unsaved progress will be lost." : "";
             PendingAction = () =>
             {
                 Visible = false;
@@ -2673,7 +2691,9 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
             ConfirmTitle = "Exit game";
             Confirmation = Player.HostsServer
                 ? "Are you sure you want to exit? The server saves the game and stops, and the other players are disconnected."
-                : Player.Viewer.Exists
+                : Player.Viewer.CharactersStayOnLeave
+                ? "Your characters are in combat, near enemies or held captive and will stay in the world if you exit now. Exit anyway?"
+                : Player.Viewer.Exists && Player.Viewer.SeatId == 0
                 ? "Are you sure you want to exit? Unsaved progress will be lost."
                 : "Are you sure you want to exit?";
             PendingAction = () =>

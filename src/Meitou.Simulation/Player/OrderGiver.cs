@@ -133,7 +133,7 @@ public static class OrderGiver
     /// The carrier of the player's character in <paramref name="id"/> when it is carried by one <paramref name="mayOrder"/> allows, else
     /// <paramref name="id"/>.
     /// </summary>
-    static CharacterId CarrierOf(CharacterTable table, CharacterId id, Func<CharacterId, bool> mayOrder)
+    internal static CharacterId CarrierOf(CharacterTable table, CharacterId id, Func<CharacterId, bool> mayOrder)
     {
         if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { IsPlayer: true, CarriedBy: { IsNone: false } carrier }) return id;
 
@@ -254,14 +254,7 @@ public static class OrderGiver
     /// <summary>
     /// How many live characters are in speed group <paramref name="group"/>.
     /// </summary>
-    static int SpeedGroupMembers(CharacterTable table, int group)
-    {
-        int members = 0;
-        for (int s = 0; s < table.HighWater; s++)
-            if (table.Previous[s].Alive && table.Cold(s) is { SpeedGroup: var g } && g == group) members++;
-
-        return members;
-    }
+    static int SpeedGroupMembers(CharacterTable table, int group) => table.CountPreviousSpeedGroup(group);
 
     #endregion
 }

@@ -431,7 +431,7 @@ public sealed partial class CombatSystem
         foreach (int i in _index.ManualActors)
         {
             ref readonly var s = ref _read[i];
-            var zone = Scan(world, i, s, table.Cold(i)!, _techniques[s.AttackTech], s.NextBlow);
+            var zone = Scan(world, i, s, table.Cold(i)!, _techniques[s.AttackTech], s.NextBlow, HeadingOf(table.Previous[i].Yaw));
             for (int n = 0; n < zone.Count; n++) AddManualThreat(zone.Slots[n], i);
         }
     }

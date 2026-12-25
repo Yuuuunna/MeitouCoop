@@ -510,7 +510,7 @@ public sealed class NavWorld
                 if (!_slots.TryGetValue(new ZoneCoordinate(zone.X + dx, zone.Y + dz), out int slot)) continue;
 
                 var m = _meshes[slot];
-                int poly = m.Nearest(p.X, p.Y, p.Z, maxDistance, out float d, skip is null ? null : q => skip(new NavRef(slot, q)), heightSlack);
+                int poly = m.Nearest(p.X, p.Y, p.Z, maxDistance, out float d, null, heightSlack, slot, skip);
                 if (poly < 0) continue;
 
                 float y = m.HeightAt(poly, Math.Clamp(p.X, m.BoundsMin.X, m.BoundsMax.X), Math.Clamp(p.Z, m.BoundsMin.Y, m.BoundsMax.Y));
@@ -562,33 +562,37 @@ public sealed class NavWorld
     /// </summary>
     public static Vector3 ClosestPoint(ZoneNavMesh m, int polygon, Vector3 p)
     {
-        float x = p.X;
-        float z = p.Z;
-        if (!m.Contains(polygon, x, z))
+        var at = m.Contains(polygon, p.X, p.Z) ? p : OutlinePoint(m, polygon, p);
+        return new Vector3(at.X, m.HeightAt(polygon, at.X, at.Z), at.Z);
+    }
+
+    /// <summary>
+    /// The point of the polygon's edges (seen from above) nearest to <paramref name="p"/>, at the edge's own height, straight between its corners.
+    /// <see cref="ZoneNavMesh.HeightAt"/> on an edge also weighs the samples past it, which hold the surface beside the polygon.
+    /// </summary>
+    internal static Vector3 OutlinePoint(ZoneNavMesh m, int polygon, Vector3 p)
+    {
+        var poly = m.Polygons[polygon];
+        var nearest = p;
+        float best = float.MaxValue;
+        for (int k = 0; k < poly.Length; k++)
         {
-            var poly = m.Polygons[polygon];
-            float best = float.MaxValue;
-            for (int k = 0; k < poly.Length; k++)
-            {
-                var a = m.Vertices[poly[k]];
-                var b = m.Vertices[poly[(k + 1) % poly.Length]];
-                float dx = b.X - a.X;
-                float dz = b.Z - a.Z;
-                float len2 = dx * dx + dz * dz;
-                float t = len2 < 1e-9f ? 0 : Math.Clamp(((p.X - a.X) * dx + (p.Z - a.Z) * dz) / len2, 0, 1);
-                float cx = a.X + t * dx;
-                float cz = a.Z + t * dz;
-                float d = (cx - p.X) * (cx - p.X) + (cz - p.Z) * (cz - p.Z);
-                if (d < best)
-                {
-                    best = d;
-                    x = cx;
-                    z = cz;
-                }
-            }
+            var a = m.Vertices[poly[k]];
+            var b = m.Vertices[poly[(k + 1) % poly.Length]];
+            float dx = b.X - a.X;
+            float dz = b.Z - a.Z;
+            float len2 = dx * dx + dz * dz;
+            float t = len2 < 1e-9f ? 0 : Math.Clamp(((p.X - a.X) * dx + (p.Z - a.Z) * dz) / len2, 0, 1);
+            float cx = a.X + t * dx;
+            float cz = a.Z + t * dz;
+            float d = (cx - p.X) * (cx - p.X) + (cz - p.Z) * (cz - p.Z);
+            if (d >= best) continue;
+
+            best = d;
+            nearest = new Vector3(cx, a.Y + t * (b.Y - a.Y), cz);
         }
 
-        return new Vector3(x, m.HeightAt(polygon, x, z), z);
+        return nearest;
     }
 
     #endregion

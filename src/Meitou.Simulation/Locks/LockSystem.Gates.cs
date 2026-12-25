@@ -312,6 +312,13 @@ public sealed partial class LockSystem
     public static bool TownLockedUp(World world, TownSite site) => GatesLockedUp(world, site.Buildings.Select(b => b.Key));
 
     /// <summary>
+    /// Whether the player town of the number <paramref name="town"/> has its walls locked up (Town slot 96, <see cref="GatesLockedUp"/>): an outpost
+    /// is a town like any other, over its buildings.
+    /// </summary>
+    internal static bool PlayerTownLockedUp(World world, int town) =>
+        GatesLockedUp(world, world.Buildings.All.Where(s => s.Town == town).Select(s => s.Id));
+
+    /// <summary>
     /// Town slot 96 (<c>FUN_140929820</c>, <b>Verified</b>), shared by DC 58 and the campaign assault's breach test: over the town's buildings in
     /// the gate set (<see cref="InGateSet"/>) that have a first door (Building slot 124; a ruin has none) whose gate splits two gate codes
     /// (<see cref="SplitsCodes"/>), true when there is at least one and none of those first doors is open (state 1); closed, opening and closing
@@ -389,16 +396,23 @@ public sealed partial class LockSystem
         if (state == 2 && !c.BashErrand && DoorPlan.AggressiveTowards(world, Combat, c, g.Building, main.Door.Position) <= 1) return false;
 
         // Its own faction's locked gate is unlocked at the leaf, not bashed (see UnlocksOwn).
-        if (!UnlocksOwn(main.Door, c, world.Characters.Cold(t)) && !_gatePlan.PlansBash(world, Combat, this, s, t, g.Building, main.Door, main.Spot)) return false;
+        if (!UnlocksOwn(main.Door, c, world.Characters.Cold(t)) && !ThreadGatePlan().PlansBash(world, Combat, this, s, t, g.Building, main.Door, main.Spot))
+            return false;
         c.Bashing = main.Door.Id;
         c.BashTime = 0;
         return true;
     }
 
     /// <summary>
-    /// The planner's view of an attacker whose target is behind a gate, reused across plans.
+    /// Thread-local planner view of an attacker whose target is behind a gate, safe for concurrent server look rounds.
     /// </summary>
-    readonly GatePlan _gatePlan = new();
+    [ThreadStatic]
+    static GatePlan? s_gatePlan;
+
+    /// <summary>
+    /// Returns this thread's reusable <see cref="GatePlan"/>.
+    /// </summary>
+    static GatePlan ThreadGatePlan() => s_gatePlan ??= new GatePlan();
 
     /// <summary>
     /// How a ransacker (goal 216) at <paramref name="from"/> gets past the gates between it and a building at <paramref name="to"/>, by the planner
@@ -413,7 +427,7 @@ public sealed partial class LockSystem
             return (DoorPlan.Entry.Walk, null);
 
         if (gate is not { } g || MainGateDoor(world, g.Building) is not { } main) return (DoorPlan.Entry.Blocked, null);
-        var entry = _gatePlan.PlansEntry(world, Combat, this, s, to, g.Building, main.Door, main.Spot);
+        var entry = ThreadGatePlan().PlansEntry(world, Combat, this, s, to, g.Building, main.Door, main.Spot);
         return (entry, entry == DoorPlan.Entry.Bash ? main.Door.Id : null);
     }
 

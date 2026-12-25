@@ -200,6 +200,16 @@ public sealed class OrderEntry(TaskType row, IOrderOwner owner)
     /// A remote player's proposed route for the move's first path request. Not saved.
     /// </summary>
     internal byte[]? MoveRoute { get; set; }
+
+    /// <summary>
+    /// The common route for the first path requests of one squad click. Consumed on submission.
+    /// </summary>
+    internal SquadRoute? SquadRoute { get; set; }
+
+    /// <summary>
+    /// Pace shared only while running this move. Independent of the HUD's persistent speed mode.
+    /// </summary>
+    internal int RunGroup { get; set; } = -1;
     /// <summary>
     /// The owner's own data for the order (null: none); see <see cref="IOrderOwner.SaveKind"/> for how it is saved.
     /// </summary>
@@ -309,6 +319,53 @@ public sealed class OrderQueue : IReadOnlyList<OrderEntry>
     /// Empties the queue.
     /// </summary>
     public void Clear() => _entries.Clear();
+
+    /// <summary>
+    /// Shifts every nonzero <see cref="OrderEntry.Point"/> and <see cref="OrderEntry.TaskPoint"/> by <paramref name="delta"/> so active and queued
+    /// move orders stay aligned across a world coordinate shift. Never called in normal play.
+    /// </summary>
+    public void ShiftPoints(Vector3 delta)
+    {
+        for (int i = 0; i < _entries.Count; i++)
+        {
+            var e = _entries[i];
+            if (e.Point == Vector3.Zero && e.TaskPoint == Vector3.Zero) continue;
+            _entries[i] = ShiftEntry(e, delta);
+        }
+    }
+
+    /// <summary>
+    /// Returns a copy of <paramref name="e"/> with nonzero <see cref="OrderEntry.Point"/> and <see cref="OrderEntry.TaskPoint"/> shifted by
+    /// <paramref name="delta"/>. Preserves metadata (<see cref="OrderEntry.RunGroup"/>, <see cref="OrderEntry.Seat"/>,
+    /// <see cref="OrderEntry.ArrivalGroup"/>); drops unconsumed <see cref="OrderEntry.MoveRoute"/> and <see cref="OrderEntry.SquadRoute"/>
+    /// because they hold pre-shift world coordinates.
+    /// </summary>
+    internal static OrderEntry ShiftEntry(OrderEntry e, Vector3 delta)
+    {
+        if (e.Point == Vector3.Zero && e.TaskPoint == Vector3.Zero) return e;
+        return new OrderEntry(e.Row, e.Owner)
+        {
+            Target = e.Target,
+            Site = e.Site,
+            Point = e.Point == Vector3.Zero ? Vector3.Zero : e.Point + delta,
+            TaskPoint = e.TaskPoint == Vector3.Zero ? Vector3.Zero : e.TaskPoint + delta,
+            Facing = e.Facing,
+            RunGroup = e.RunGroup,
+            Detail = e.Detail,
+            Reach = e.Reach,
+            Seat = e.Seat,
+            Started = e.Started,
+            Tried = e.Tried,
+            RowRuns = e.RowRuns,
+            Planned = e.Planned,
+            Spent = e.Spent,
+            Ran = e.Ran,
+            Interrupts = e.Interrupts,
+            Forced = e.Forced,
+            Awaits = e.Awaits,
+            ArrivalGroup = e.ArrivalGroup,
+        };
+    }
     /// <summary>
     /// Adds an order at the back.
     /// </summary>
@@ -511,6 +568,8 @@ public static class PlayerOrders
     /// </summary>
     public static void Stop(World world, int slot, CharacterCold cold)
     {
+        if (world.Christmas.Rider?.Slot == slot) world.Sleigh.Hover();
+
         Wipe(world, slot, cold, "stopped");
         TaskStart.End(world, slot, TaskEnd.Stopped);
         cold.FollowOrder = CharacterId.None;

@@ -84,16 +84,23 @@ a file that is not JSON (comments and trailing commas are allowed) ends the star
 **Slowshift** defaults on. Set `"slowshift": false` or pass `--slowshift off` to keep 30 simulation steps per game second under load.
 The dedicated host targets 15 after three seconds above 33.3 ms of smoothed work per tick and tries 30 again after three seconds below 26.7 ms.
 Each 15 Hz step advances 1/15 game second. A standing 2x vote is reconsidered immediately and can run at up to 30 steps per real second.
-Pause and the network send rate are unchanged. See [server scaling](simulation.md#server-scaling) for recovery after a failed attempt.
+See [server scaling](simulation.md#server-scaling) for recovery after a failed attempt.
 
-Keys: `listen`, `listenBind`, `transport`, `playerMode`, `maxPlayers`, `public`, `serverName`, `publicPort`, `pauseWhenEmpty`, `adminPauseKey`, `releaseNormalSpeed`, `slowshift`, `sendRate`, `motd`, `freezeOffline`, `noOfflineFood`,
+**Adaptive send rate** defaults on, independent of slowshift. Below 15 simulation ticks per real second the server sends two updates every
+three ticks, about 10 updates per second near 15 TPS and 8 at 12 TPS. A lower `sendRate` still limits sends. Set `"adaptiveSendRate": false`
+or pass `--adaptive-send-rate off` to use only the usual send deadlines. This leaves simulation speed and pause controls unchanged.
+
+Keys: `listen`, `listenBind`, `transport`, `playerMode`, `maxPlayers`, `public`, `serverName`, `publicPort`, `pauseWhenEmpty`, `adminPauseKey`, `releaseNormalSpeed`, `slowshift`, `sendRate`, `adaptiveSendRate`, `motd`, `freezeOffline`, `noOfflineFood`,
 `allowNonLatinNames`, `noOfflineRaids`, `offlineCagesOpen`, `forceCameraLeash`, `noCameraLeash`, `freeBuildingMoves`, `localHiddenSlots`, `sharedHiddenSlots`, `dyeAllGear`, `mutualWar`, `pvpZone`, `learnInPlace`,
-`interactionTime`, `bedHealRate`, `bedrollHealRate`, `navPrebake`, `navPrebakeRadius`, `ragdollProxy`, `animationProxy`, `vendorRespawn`, `dailyRestock`,
+`interactionTime`, `bedHealRate`, `bedrollHealRate`, `navPrebake`, `navPrebakeRadius`, `ragdollProxy`, `animationProxy`, `simThreads`, `pinCores`, `hugePages`, `vendorRespawn`, `dailyRestock`,
 `perPlayerVendorCats`, `bossAttackSlots`, `bossRespawn`, `bossLeash`, `bossGuards`, `bossGuardRespawn`,
-`nestRespawn`, `lootRespawn`, `uniqueRespawn`, `barRecruitRespawn`, `reclaimNotice`, `noLandlords`, `noMeitouChatHighlight`, `blueprintRecovery`, `noTakeovers`, `npcRelationsChange`, `noBossAssassination`, `noPlayerShops`,
+`nestRespawn`, `lootRespawn`, `uniqueRespawn`, `barRecruitRespawn`, `npcRedress`, `reclaimNotice`, `noLandlords`, `noRoadBuilding`, `noMeitouChatHighlight`, `blueprintRecovery`, `noTakeovers`, `npcRelationsChange`, `noBossAssassination`, `noPlayerShops`,
 `noFeedbackSaves`, `playerQuicksaves`, `maxHousesPerTown`, `chatLocalRadius`, `noVoice`, `voiceRadius`, `charactersPerPlayer`, `coopFactionSize`, `coopSquadSize`, `coopMaxSquads`, `maxCoalitionFactions`, `bossLootClaimSeconds`, `noSparring`, `warOpenReinforcements`, `adminPort`, `adminBind`, `adminPassword`, `rconPort`, `rconBind`, `rconPassword`, `hostToken` ([launch options](launch-options.md)).
 
-`adminPassword`, `rconPassword` and `hostToken` (strings) are file-only (no command-line flags, so they are not logged or exposed in process arguments); `MEITOU_ADMIN_PASSWORD`, `MEITOU_RCON_PASSWORD` and `MEITOU_HOST_TOKEN` override them when set and non-empty.
+`adminPassword`, `rconPassword` and `hostToken` (strings) are file-only (no command-line flags, so they are not logged or exposed in process
+arguments); `MEITOU_ADMIN_PASSWORD`, `MEITOU_RCON_PASSWORD` and `MEITOU_HOST_TOKEN` override them when set and non-empty. `worldSetting` (also `worldSettings`, object of
+`key: number|bool` pairs) sets per-world difficulty options for `--new-game` (command-line `--world-setting` entries override matching keys).
+New clans inherit the starting faction?s bandit looting setting. Saved clans keep their own value.
 
 ```json
 { "playerMode": "clans", "maxPlayers": 8, "freezeOffline": true, "interactionTime": 0.5, "motd": "Welcome!" }
@@ -112,7 +119,7 @@ is for actual mods, not these built-in pages. Operators can inspect the same val
 `modset <group> <key> <value>` through authenticated RCON.
 
 Administrators can edit from settings search and apply or cancel the page's draft there. **Advanced** supports live edits to group speed in combat,
-late defences, healing, item rotation, animal pickup, dropped item retention, hauling without storage, copper drills, town buildings
+healing, item rotation, animal pickup, dropped item retention, hauling without storage, copper drills, town buildings
 and gear dyeing (`modset meitou.server.advanced DyeAllGear PerItem`, with values `Off`, `PerItem` or `On`).
 
 The server checks the world and page revision, validates every submitted key and range, writes the accepted overrides once to `multiplayer/mod-settings.json`, then applies them at the server world boundary. It reads these overrides again at startup; unset keys retain their launch/file values. For example, `modset meitou.server.gameplay NoOfflineFood false` resumes hunger and automatic logout rest for characters that stay active. `--reset` removes the saved override for a key and restores its value from before the live overrides were first applied (for offline food, that is the launch and server-file value, default true). This does not change separate departures or freeze-offline rules.
@@ -143,7 +150,7 @@ Kick (connected players), Warn (a reason, required) and Ban. The right-hand pane
 second), each with when, by whom, the reason and when the player confirmed it. A click on a player row picks that player and the warnings half shows theirs
 alone (the row filled, its name brighter); a click anywhere else but in a dialog or on selected text shows everyone's again.
 The page posts each line as a JSON string to `/api/rcon` with `X-Meitou: admin` and reads `/api/chat`.
-Both use the same HTTP login. Commands share the RCON dispatcher without opening a TCP RCON listener. Dedicated servers ignore the file control channel. Host-game sessions and client playtests retain it.
+Both use the same HTTP login. Commands share the RCON dispatcher without opening a TCP RCON listener. Dedicated servers ignore the local TCP playtest channel. Host-game sessions and client playtests retain it.
 
 Server load draws two charts from when the server started (its last 24 hours at most): the world's average tick time in ms against the
 33.3 ms a tick has at 1x, and the updates sent to the players a second against the rate the server aims for (`--send-rate`,
@@ -177,6 +184,20 @@ Read-only queries such as `characters`, `npcs` and `towns` leave no history entr
 The page shows 50 entries newest first. A 51st result indicates another page. Writes queue off the simulation thread and drain on graceful
 shutdown. An exhausted queue or repeated database errors can lose events and are logged.
 
+## Player position history
+
+Dedicated servers (without `--stop-with-host`) append to `positions.sqlite3` in the server data folder every five real seconds,
+even with web administration disabled. History spans restarts and saves with no automatic expiry.
+
+- `snapshots` holds `id`, `utc_ms` (Unix milliseconds at capture), `seed` (decimal text), and the current `tick` and `game_hours`
+  (day × 24 plus hour). Empty snapshots count. A pause can repeat the same game time.
+- Join `points.snapshot_id` to `snapshots.id` for anonymous world coordinates `x`, `y`, `z`. Each connected player with a known
+  location contributes one point at their first living selected character's last published position or, with `camera = 1`, their view centre.
+  Filter on `camera = 0` for character locations only.
+
+The server copies positions between ticks and skips missed intervals. A background writer drains up to 12 pending snapshots
+on graceful shutdown. A full queue or storage error drops samples and logs a warning.
+
 ## RCON
 
 **Engine** (not in the original). Code: `src/Meitou.Game/Multiplayer/RconServer.cs`, `RconCommands.cs`, `RconCheats.cs`, `RconWorldEdits.cs`,
@@ -192,7 +213,7 @@ frame thread. The web console runs the same commands:
 - `warnings [player|identity] [--json]`: every warning, the newest first, or one player's (a name of a seat or of an earlier warning); JSON `id`,
   `identity`, `name`, `reason`, `by`, `at` and `seen` (once confirmed)
 - `say <text...>`: announces to every player in chat and on screen (admins in game can also type `/announce <text>` or `/say <text>`)
-- `kick <player|identity>`, `ban <player|identity> <minutes|0> [reason...]`, `unban <player|identity>`, `mute <player|identity>`, `unmute <player|identity>`, `warn <player|identity> <reason...>`: accepts `key_...`/`steam_...` or an unambiguous player name (quote names with spaces); a warning is shown to the player at once, or when they next join, until they type "I understand" ([moderation](replication.md#moderation))
+- `kick <player|identity>`, `ban <player|identity> <minutes|0> [reason...] [--no-ip | --ip <address>]`, `unban <player|identity|ip>`, `mute <player|identity>`, `unmute <player|identity>`, `warn <player|identity> <reason...>`: accepts `key_...`/`steam_...` or an unambiguous player name (quote names with spaces); `ban` bans by both identity and IP by default (`--no-ip` for identity only, `--ip <address>` for an explicit IP) and `unban` also accepts a banned IP; a warning is shown to the player at once, or when they next join, until they type "I understand" ([moderation](replication.md#moderation))
 - `unstuck <player|identity> [character|--all]`: immediately relocates a player's selected, named or all living characters to the nearest safe walkable spot outside foreign player towns
 - `save [name]`: saves (default: `quicksave`) and returns the result of that write. A failed capture or install replies `error: save failed`.
   On Windows a blocked slot rename logs the error code and any observed process IDs, names and paths as `save      open handle`.
@@ -249,6 +270,11 @@ Seats are not saved: after a load a player is found only once they have joined a
   its unique record free; a wiped one kept out of the world is made afresh at the town's next load.
   `respawnvendor The Hub --squads` also restores missing NPC shop squads from the standing buildings' resident templates. Unloaded towns
   recheck the requested buildings on their next load in this session. A player-owned shop or a squad already returning keeps its place.
+- `buildings <place> [--radius <m>] [--children] [--filter <text>] | buildings --player <player|clan> [--children] [--filter <text>]`:
+  up to 50 buildings in a town or outpost, within `--radius` (default 50 m) of a place, or owned by a player or clan (id, name, owner, state,
+  town, position, child count; `--children` includes furniture, mounted turrets and wall pieces; placed towns include level buildings)
 - `build "<building>" <x> <z> --player <p> [--yaw <deg>]`: a finished building owned by the player's faction, as the level editor places one;
+  `dismantle <building id>`: confirmed dismantle of a player-built building at once with material refund (follows a wall piece to its root,
+  destroys interior furniture, refuses level buildings, town-built sites, active leases and non-furniture mounted children);
   `unbuild <building id>`: removes a player-built one and what is mounted in it, without refund
 - `restartclan <player>` (free clans): restarts the player in a new clan, as the title menu's restart does; a clan they were alone in dies and is dissolved

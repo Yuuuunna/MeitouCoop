@@ -40,6 +40,7 @@ static class SettingHints
         "Upscaler sharpness" => "Sharpen the image after resolution reconstruction.",
         "DLSS preset" => "The DLSS model. Default picks by render scale; L and M ghost less than K and cost more.",
         "FSR version" => "Which FSR runs. Auto picks FSR 4 on AMD graphics cards that run it, else FSR 3.1.",
+        "FSR 4 variant" => "Which FSR 4.1.2 network runs. Auto lets the library choose; forcing a network only works with the fsr4up-vk library on Linux.",
         "Object draw distance" => "Maximum distance at which objects remain visible.",
         "Character draw distance" => "How far away characters are drawn (the game's NPC View Range).",
         "Landmark distance" => "Keep large wrecks, towers and landmarks visible farther away.",
@@ -296,6 +297,7 @@ static class SettingHints
         InputAction.PutDown => "The selected carriers put their bodies down.",
         InputAction.RotateItem => "Turns the inventory item on the mouse, or the one under the pointer, a quarter (needs Item rotation on the "
             + "Advanced page).",
+        InputAction.EditHud => "Open or close the HUD layout editor.",
         InputAction.TogglePhotoMode => "Photo mode: the simulation pauses, the interface hides, and a free camera with a lens, roll, exposure, "
             + "time of day and composition guides takes pictures.",
         InputAction.OpenChat => "On a server: start typing a chat message (Enter sends it, Tab changes the channel, Esc cancels).",

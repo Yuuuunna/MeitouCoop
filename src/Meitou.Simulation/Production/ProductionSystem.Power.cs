@@ -118,19 +118,24 @@ public sealed partial class ProductionSystem
     /// </summary>
     (PopulationData Data, Dictionary<string, (int Town, TownBuilding Building)> ByKey)? _levelBuildings;
     /// <summary>
+    /// Cached delegate for parallel <see cref="JoinGridStateBlock"/> execution.
+    /// </summary>
+    Action<int>? _joinGridJob;
+
+    /// <summary>
     /// Cached delegate for parallel <see cref="PowerStateBlock"/> execution.
     /// </summary>
     Action<int>? _powerStateJob;
 
     /// <summary>
-    /// World read by <see cref="PowerStateBlock"/> during the current <see cref="PowerTick"/>.
+    /// World read by <see cref="JoinGridStateBlock"/> and <see cref="PowerStateBlock"/> during the current <see cref="PowerTick"/>.
     /// </summary>
     World? _powerStateWorld;
 
     /// <summary>
-    /// Machines per parallel block in <see cref="PowerStatePass"/>.
+    /// Machines per parallel block in <see cref="JoinGridStatePass"/> and <see cref="PowerStatePass"/>.
     /// </summary>
-    const int PowerStateBlockSize = 64;
+    const int PowerStateBlockSize = 32;
 
     /// <summary>
     /// The level towns' buildings and layout objects that can draw or generate power, which their frames walk (<see cref="NpcDraws"/>,
@@ -254,6 +259,18 @@ public sealed partial class ProductionSystem
     }
 
     /// <summary>
+    /// Makes the unframed totals of <paramref name="faction"/>'s level towns on the tick thread, before <see cref="OwnedLevelTowns"/> runs on a
+    /// worker (<see cref="OwnedTownViews.Prepare"/>).
+    /// </summary>
+    void PrepareUnframedPower(World world, PlayerFaction faction)
+    {
+        var owned = world.Fixtures.OwnedProperties(faction.Index);
+        if (owned.Count == 0 || world.SystemOf<PopulationSystem>()?.Data is not { } data) return;
+
+        _ownedTowns[faction.Ordinal].Prepare(world, data, owned, _townPower, site => UnframedPower(world, site));
+    }
+
+    /// <summary>
     /// The totals of level town <paramref name="site"/> with no frame of its own: its generators' output and its draws' demand.
     /// </summary>
     TownPower UnframedPower(World world, int site) => new(NpcOutput(world, site), NpcDraws(world, site).Sum(d => d.Demand), 0, 0, 0, 0);
@@ -287,10 +304,10 @@ public sealed partial class ProductionSystem
     readonly List<PowerEntry> _powerPass = [];
 
     /// <summary>
-    /// A machine of <see cref="_powerPass"/> with its site (<c>Site(world, m)</c>) and its power town (<see cref="PowerTownOf"/>) as the first pass
-    /// resolved them.
+    /// A machine of <see cref="_powerPass"/> with its site (<c>Site(world, m)</c>), its power town (<see cref="PowerTownOf"/>), and its grid
+    /// placement mode (0: in a town grid, 1: fixed power 1, 2: no-town power from <see cref="Rated"/>).
     /// </summary>
-    readonly record struct PowerEntry(Machine Machine, BuildSite? Site, int Town);
+    readonly record struct PowerEntry(Machine Machine, BuildSite? Site, int Town, byte PowerMode);
 
     /// <summary>
     /// The grids with machines this tick in ascending key (<see cref="ShareOneTown"/>). A scratch list.
@@ -407,7 +424,7 @@ public sealed partial class ProductionSystem
         _powerStateWorld = world;
         try
         {
-            world.ParallelFor((_powerPass.Count + PowerStateBlockSize - 1) / PowerStateBlockSize, World.ParallelFromJobs,
+            world.ParallelFor((_powerPass.Count + PowerStateBlockSize - 1) / PowerStateBlockSize, parallelFrom: 2,
                 _powerStateJob ??= PowerStateBlock);
         }
         finally
@@ -428,21 +445,80 @@ public sealed partial class ProductionSystem
 
     /// <summary>
     /// The first pass of <see cref="PowerTick"/>: lists the machines it works (<see cref="_powerPass"/>, those not frozen: nothing later in the step
-    /// freezes or thaws a site, and the item use observers <c>BurnFuel</c> calls may not change world state) with their site and power town, and
-    /// each joins its grid.
+    /// freezes or thaws a site, and the item use observers <c>BurnFuel</c> calls may not change world state) with their site and power town, joins
+    /// each grid in machine order, then evaluates per-machine indoor, active, wind and rain state (in parallel when large).
     /// </summary>
     void JoinGrids(World world)
     {
         _powerPass.Clear();
         foreach (var m in world.Machines.All)
         {
-            if (world.Offline.FrozenSite(world, m.Site)) continue;
-
             var site = Site(world, m);
+            if (world.Offline.FrozenSite(world, m.Site, RegisteredSite(world, m))) continue;
+
             int town = PowerTownOf(world, m, site);
-            JoinGrid(world, m, site, town);
-            _powerPass.Add(new PowerEntry(m, site, town));
+            byte powerMode = RegisterInGrid(m, site, town);
+            _powerPass.Add(new PowerEntry(m, site, town, powerMode));
         }
+
+        JoinGridStatePass(world);
+    }
+
+    /// <summary>
+    /// Registers <paramref name="m"/> in its town's grid in machine order and returns its non-grid power mode (0: registered in a grid, 1: fixed
+    /// power 1, 2: no-town power from <see cref="Rated"/>).
+    /// </summary>
+    byte RegisterInGrid(Machine m, BuildSite? resolved, int town)
+    {
+        // A town layout's battery bank joins the frame of the town its house is in (FUN_1402973f0 registers it with FUN_140296940's town).
+        if (TownBatteryGrid(m) is { } npcTown)
+        {
+            if (!_grids.TryGetValue(npcTown, out var npcGrid)) _grids[npcTown] = npcGrid = [];
+            npcGrid.Add(m);
+            return 0;
+        }
+
+        if (!m.Data.IsConsumer && !m.Data.IsGenerator && !m.Data.IsBattery || IsTownWork(m.Site) || resolved is not { Complete: true })
+            return 1;
+
+        if (town == NoPowerTown) return 2;
+
+        if (!_grids.TryGetValue(town, out var grid)) _grids[town] = grid = [];
+        grid.Add(m);
+        return 0;
+    }
+
+    /// <summary>
+    /// Runs <see cref="JoinGridState"/> for every machine in <see cref="_powerPass"/>, in parallel blocks when large.
+    /// </summary>
+    void JoinGridStatePass(World world)
+    {
+        if (_powerPass.Count < PowerStateBlockSize * 2 || world.Settings.Threads <= 1)
+        {
+            for (int i = 0; i < _powerPass.Count; i++) JoinGridState(world, _powerPass[i]);
+            return;
+        }
+
+        _powerStateWorld = world;
+        try
+        {
+            world.ParallelFor((_powerPass.Count + PowerStateBlockSize - 1) / PowerStateBlockSize, parallelFrom: 2,
+                _joinGridJob ??= JoinGridStateBlock);
+        }
+        finally
+        {
+            _powerStateWorld = null;
+        }
+    }
+
+    /// <summary>
+    /// Runs <see cref="JoinGridState"/> for one disjoint block of <see cref="_powerPass"/>.
+    /// </summary>
+    void JoinGridStateBlock(int job)
+    {
+        var world = _powerStateWorld!;
+        int end = Math.Min((job + 1) * PowerStateBlockSize, _powerPass.Count);
+        for (int i = job * PowerStateBlockSize; i < end; i++) JoinGridState(world, _powerPass[i]);
     }
 
     /// <summary>
@@ -467,13 +543,16 @@ public sealed partial class ProductionSystem
     }
 
     /// <summary>
-    /// The first pass of <see cref="PowerTick"/> for one machine: its indoor, active, wind and rain state, and the grid it joins this tick, with
-    /// its site <paramref name="resolved"/> and power town <paramref name="town"/> (<see cref="PowerTownOf"/>) already resolved.
+    /// The per-machine indoor, active, wind, rain and non-grid power state for one entry of <see cref="_powerPass"/>; writes only the machine's own
+    /// fields so <see cref="JoinGridStatePass"/> can run in parallel.
     /// </summary>
-    void JoinGrid(World world, Machine m, BuildSite? resolved, int town)
+    void JoinGridState(World world, PowerEntry entry)
     {
+        var m = entry.Machine;
+        var resolved = entry.Site;
+
         // Slot 59 (isIndoors): interior furniture standing in a building; slot 164: a light building outdoors works only while it is not daytime.
-        m.Indoors = IsIndoors(m.Data, resolved);
+        SetCover(world, m, resolved);
         m.Active = !m.Data.IsLight || m.Indoors || !world.Daytime;
         if (m.Data.Function == global::Meitou.Data.World.TownBuildings.CageFunction && world.Fixtures.Find(m.Site) is { Rack: true } rack)
         {
@@ -484,31 +563,14 @@ public sealed partial class ProductionSystem
         }
         if (m.Data.IsWind) (m.Wind, m.WindRated) = (WindShare(world, m), Rated(world, m, resolved));
         if (m.Data.Function == MachineData.RainCollectorFunction)
-            m.Rain = !m.Indoors && world.Weather?.At(m.Position.X, m.Position.Z) is { Affect: not WeatherAffecting.Acid } here ? here.Wetness : 0;
+            m.Rain = !m.Roofed && world.Weather?.At(m.Position.X, m.Position.Z) is { Affect: not WeatherAffecting.Acid } here ? here.Wetness : 0;
 
-        // A town layout's battery bank joins the frame of the town its house is in (FUN_1402973f0 registers it with FUN_140296940's town).
-        if (TownBatteryGrid(m) is { } npcTown)
-        {
-            if (!_grids.TryGetValue(npcTown, out var npcGrid)) _grids[npcTown] = npcGrid = [];
-            npcGrid.Add(m);
-            return;
-        }
-
-        if (!m.Data.IsConsumer && !m.Data.IsGenerator && !m.Data.IsBattery || IsTownWork(m.Site) || resolved is not { Complete: true } site)
-        {
-            m.Power = 1;
-            return;
-        }
-
-        if (town == NoPowerTown)
+        if (entry.PowerMode == 1) m.Power = 1;
+        else if (entry.PowerMode == 2)
         {
             // No town at all: the original never registers the machine, so a machine that draws power gets none.
-            m.Power = Rated(world, m, site) == 0 ? 1 : 0;
-            return;
+            m.Power = Rated(world, m, resolved) == 0 ? 1 : 0;
         }
-
-        if (!_grids.TryGetValue(town, out var grid)) _grids[town] = grid = [];
-        grid.Add(m);
     }
 
     /// <summary>
@@ -625,7 +687,8 @@ public sealed partial class ProductionSystem
         {
             if (b.Destroyed) continue;
 
-            if (Draw(world, b.RecordId, outdoors: true) is { } draw) draws.Add(new PseudoDraw(b.Key, draw, TownlessGetsBattery(world, b)));
+            if (Draw(world, b.RecordId, b.Position) is { } draw)
+                draws.Add(new PseudoDraw(b.Key, draw, TownlessGetsBattery(world, b)));
         }
     }
 
@@ -691,11 +754,15 @@ public sealed partial class ProductionSystem
         {
             if (b.Destroyed) continue;
 
-            if (own && Draw(world, b.BuildingId, outdoors: true) is { } draw) draws.Add(new PseudoDraw(b.Key, draw, LevelGetsBattery(world, site, b)));
+            if (own && Draw(world, b.BuildingId, b.Position) is { } draw)
+                draws.Add(new PseudoDraw(b.Key, draw, LevelGetsBattery(world, site, b)));
             if (pieces.Length == 0 || world.Fixtures.IsDestroyed(b)) continue;   // a ruin holds no layout objects (FUN_140557280)
 
             foreach (var item in pieces)
-                if (Draw(world, item.RecordId, item.Outdoors) is { } drawn) draws.Add(new PseudoDraw(item.Id, drawn, PieceGetsBattery(world, item)));
+            {
+                if (Draw(world, item.RecordId, item.Outdoors ? item.Position : null) is { } drawn)
+                    draws.Add(new PseudoDraw(item.Id, drawn, PieceGetsBattery(world, item)));
+            }
         }
 
         AddTownlessDraws(world, -(index + 1), draws);
@@ -757,13 +824,15 @@ public sealed partial class ProductionSystem
 
     /// <summary>
     /// The draw of a level building or layout object of BUILDING <paramref name="record"/> on its frame: its <c>power output</c>'s size when it
-    /// has a functionality and draws, 0 for a light by day when <paramref name="outdoors"/> (LightBuilding slot 164); null when it draws nothing.
+    /// has a functionality and draws, 0 for a light by day (LightBuilding slot 164) standing <paramref name="outdoors"/> at that point, unless a code
+    /// mod closes it in (<see cref="Weather.Shelter.Enclosed"/>); null when it draws nothing.
     /// </summary>
-    float? Draw(World world, string record, bool outdoors)
+    float? Draw(World world, string record, Vector3? outdoors)
     {
         if (Data(record) is not { IsConsumer: true, Function: >= 0 } data) return null;
 
-        return data.IsLight && outdoors && world.Daytime ? 0 : MathF.Abs(data.PowerOutput);
+        bool unlit = data.IsLight && world.Daytime && outdoors is { } at && !world.Shelters.Encloses(world, at);
+        return unlit ? 0 : MathF.Abs(data.PowerOutput);
     }
 
     /// <summary>
@@ -903,7 +972,7 @@ public sealed partial class ProductionSystem
         (m.PowerOn, m.Health) = piece is null ? NpcGeneratorState(world, town, b) : PieceGeneratorState(world, piece);
         if (m.Data.IsWind)
         {
-            m.WindSpeed = world.Weather?.At(m.Position.X, m.Position.Z) is { } here ? here.WindSpeed : 0;
+            m.WindSpeed = WindSpeedAt(world, m.Position) ?? 0;
             (m.Wind, m.WindRated) = (piece is null ? NpcWind(world, b) : PieceWind(world, piece), m.Data.PowerOutput);
         }
 
@@ -938,26 +1007,27 @@ public sealed partial class ProductionSystem
 
     /// <summary>
     /// The standing level object of <paramref name="key"/> with its grid (a level town's <c>-(index + 1)</c>, a town-less building's
-    /// <see cref="TownlessGrid"/>), its record and whether it stands outdoors; null for any other. It is a level building, a town-less one, an
+    /// <see cref="TownlessGrid"/>), its record and, outdoors, where it stands; null for any other. It is a level building, a town-less one, an
     /// object of a house's layout (<see cref="TownLayoutBuilding.Id"/>: the house's key and "/") or a house's bed or seat spot (the house's key and
     /// "@", <see cref="LevelSpot"/>).
     /// </summary>
-    (int Grid, string Record, bool Outdoors)? LevelObject(World world, string key)
+    (int Grid, string Record, Vector3? Outdoors)? LevelObject(World world, string key)
     {
         if (LevelBuilding(world, key) is { } found)
-            return found.Building.Destroyed ? null : (-(found.Town + 1), found.Building.BuildingId, true);
+            return found.Building.Destroyed ? null : (-(found.Town + 1), found.Building.BuildingId, found.Building.Position);
 
         if (world.SystemOf<PopulationSystem>()?.Data.Townless.FirstOrDefault(b => b.Key == key) is { Destroyed: false } townless)
-            return (TownlessGrid(world, townless), townless.RecordId, true);
+            return (TownlessGrid(world, townless), townless.RecordId, townless.Position);
 
         if (key.IndexOfAny(['/', '@']) is not (> 0 and var end)) return null;
         if (LevelBuilding(world, key[..end]) is not { Building.Destroyed: false } house) return null;
 
         int grid = -(house.Town + 1);
-        if (key[end] == '@') return LevelSpot(world, key, house.Building) is { } spot ? (grid, spot.Record, spot.Outdoors) : null;
+        if (key[end] == '@')
+            return LevelSpot(world, key, house.Building) is { } spot ? (grid, spot.Record, spot.Outdoors ? house.Building.Position : null) : null;
 
         var item = house.Building.LayoutBuildings.FirstOrDefault(i => i.Id == key);
-        return item is null ? null : (grid, item.RecordId, item.Outdoors);
+        return item is null ? null : (grid, item.RecordId, item.Outdoors ? item.Position : null);
     }
 
     /// <summary>
@@ -1151,11 +1221,15 @@ public sealed partial class ProductionSystem
     /// <summary>
     /// A rotor's wind share at <paramref name="at"/>'s weather region; zero without a rotor or weather.
     /// </summary>
-    static float WindAt(World world, (float Min, float Max)? rotor, Vector3 at)
-    {
-        var here = world.Weather?.At(at.X, at.Z);
-        return rotor is { } r && here is { } w ? RotorSpec.WindShare(w.WindSpeed, r.Min, r.Max) : 0;
-    }
+    static float WindAt(World world, (float Min, float Max)? rotor, Vector3 at) =>
+        rotor is { } r && WindSpeedAt(world, at) is { } wind ? RotorSpec.WindShare(wind, r.Min, r.Max) : 0;
+
+    /// <summary>
+    /// The wind speed at <paramref name="at"/>'s weather region; null without weather and where a code mod closes the place in
+    /// (<see cref="Weather.Shelter.Enclosed"/>).
+    /// </summary>
+    static float? WindSpeedAt(World world, Vector3 at) =>
+        world.Weather?.At(at.X, at.Z) is { } here && !world.Shelters.Encloses(world, at) ? here.WindSpeed : null;
 
     /// <summary>
     /// The rotor of a placed wind generator of <paramref name="record"/> at <paramref name="at"/> (its placement's seed picks the parts), read once
@@ -1250,7 +1324,7 @@ public sealed partial class ProductionSystem
     /// </summary>
     float WindShare(World world, Machine m)
     {
-        m.WindSpeed = RegisteredSite(world, m) is { } site && world.Weather?.At(site.Position.X, site.Position.Z) is { } here ? here.WindSpeed : 0;
+        m.WindSpeed = RegisteredSite(world, m) is { } site ? WindSpeedAt(world, site.Position) ?? 0 : 0;
         return m.WindRotor is { } rotor ? RotorSpec.WindShare(m.WindSpeed, rotor.Min, rotor.Max) : 0;
     }
 

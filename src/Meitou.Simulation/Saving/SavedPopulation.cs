@@ -810,12 +810,13 @@ internal static class SavedCharacters
         CrimeSave.Read(sc.GameState, cold);
         FormerVendorSave.Read(sc.GameState, cold);
         FormerUniqueSave.Read(sc.GameState, cold);
+        StrippedGearSave.Read(sc.GameState, cold);
         SlaveSave.Read(sc.GameState, cold, data);
         cold.SetHiddenSlots(SavedKit.ReadHiddenSlots(sc.GameState));
         context.ApplyClanSlave(sc, cold);
 
         if (cold.IsPlayer && context.JoinedWith?.GetValueOrDefault(sc.Handle) is { } member
-            && world.Players.FactionOfPlayer(member)?.Index == cold.Faction)
+            && Factions.ClanMembership.FactionOfSavedMember(world, member)?.Index == cold.Faction)
         {
             cold.JoinedWith = member;
         }

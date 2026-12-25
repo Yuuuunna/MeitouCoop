@@ -358,6 +358,15 @@ public sealed class Blackboard
     public bool PhaseContract { get; private set; }
 
     /// <summary>
+    /// The running contract's employer turned on the squad (the package's +0xa8, which slot +0x40, KenshiLib's <c>AIPackage::notifyBetrayal</c>,
+    /// sets when a member sees one of the employer's faction commit a crime against its own, <c>FUN_140289620</c> and <c>FUN_140285760</c>,
+    /// <b>Verified</b>; set by the crime system, <see cref="NotifyBetrayal"/>). The hired ally and both base defences finish on it
+    /// (<see cref="ContractEnded"/>), the other packages run on. Not saved, as the original (a package saves only its handles,
+    /// <c>FUN_140269640</c>); hashed only while set.
+    /// </summary>
+    public bool EmployerTurned { get; private set; }
+
+    /// <summary>
     /// The war classes' mission target (package <c>+0x28</c>, written once by their start <c>FUN_14028fc80</c>, <b>Verified</b>): the platoon id of
     /// the campaign's lead as it was when the package started, for a platoon that was not the lead then; -1 for the lead platoon, a campaign with no
     /// lead yet and any other package, whose 215 aims at the campaign's target. Nothing refreshes the copy while the package runs (the war update
@@ -422,7 +431,7 @@ public sealed class Blackboard
     /// The seat of the bar (<see cref="Home"/> under a bar package) each relaxing member's slot claimed, as the last serial step found it (derived,
     /// not hashed).
     /// </summary>
-    public Dictionary<int, HomeSpot> SeatClaims { get; } = [];
+    public Dictionary<int, HomeSpot> SeatClaims { get; internal set; } = [];
 
     /// <summary>
     /// The building of each home or bar seat claim, for exact seat identity and live eligibility checks.
@@ -430,13 +439,13 @@ public sealed class Blackboard
     internal Dictionary<int, TownBuilding> SeatClaimBuildings { get; } = [];
 
     /// <summary>
-    /// The bed of the home (a fixture id) each member going to bed or lying in one claimed, as the last serial step found it
+    /// The bed (a fixture id) each member going to bed or lying in one claimed, as the last serial step found it
     /// (<see cref="HomeBedClaims"/>; derived, not hashed).
     /// </summary>
     public Dictionary<int, string> BedClaims { get; } = [];
 
     /// <summary>
-    /// The members (slots) the last bed claim pass left out for a sleeping desire of 0 although going to bed was open to them
+    /// The members (slots) the last bed claim pass skipped because they gave up the walk home or had a sleeping desire of 0
     /// (<see cref="HomeBedClaims"/>; derived, not hashed).
     /// </summary>
     public HashSet<int> BedAwake { get; } = [];
@@ -645,14 +654,37 @@ public sealed class Blackboard
     /// <summary>
     /// Whether the running contract has ended at <paramref name="hours"/>: at its <see cref="ContractEnd"/>; a campaign's phase package
     /// (<see cref="PhaseContract"/>) by the finished test of the class it is built as (<see cref="PackageClasses.OfOverride"/>: the contract classes
-    /// read the hours, a plain one never finishes). An unbuilt class keeps the hours (engine stand-in), as does a board with no rules.
+    /// read the hours, a plain one never finishes). An unbuilt class keeps the hours (engine stand-in), as does a board with no rules. The hired
+    /// ally and the base defences also end once their employer turned on them (<see cref="EmployerTurned"/>; <c>FUN_140289720</c>,
+    /// <c>FUN_14028a760</c>, <b>Verified</b>).
     /// </summary>
     bool ContractEnded(AiPackage contract, IPackageRules? rules, double hours)
     {
+        if (EmployerTurned && AnswersBetrayal(contract)) return true;
+
         var kind = PackageClasses.OfOverride(contract.Signal);
         if (!PhaseContract || rules is null || kind is PackageClass.Contract or PackageClass.Unbuilt) return hours >= ContractEnd;
 
         return kind != PackageClass.Plain && rules.Finished(this, contract, kind);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="contract"/> is of the classes that end over a betrayal and have the member say so: <c>Contract_HiredAlly</c>,
+    /// <c>Contract_DefendPlayerBase</c> and <c>Campaign_DefendPlayerBase</c> (<c>FUN_140289620</c>, <b>Verified</b>).
+    /// </summary>
+    static bool AnswersBetrayal(AiPackage contract) =>
+        contract.Signal is AiSystem.HiredAllySignal or AiSystem.DefendBaseSignal or AiSystem.CampaignDefendSignal;
+
+    /// <summary>
+    /// Tells the running contract that a member saw one of its employer's faction commit a crime against the squad's own
+    /// (<see cref="EmployerTurned"/>). True when the member says so (<see cref="AnswersBetrayal"/>); the squad's next update ends such a contract.
+    /// </summary>
+    internal bool NotifyBetrayal()
+    {
+        if (Contract is not { } contract) return false;
+
+        EmployerTurned = true;
+        return AnswersBetrayal(contract);
     }
 
     /// <summary>
@@ -790,6 +822,7 @@ public sealed class Blackboard
 
         Contract = package;
         PhaseContract = phase;
+        EmployerTurned = false;
         ContractEnd = now + (hours < 1 ? 10.0 / 60 : hours);
         ContractTown = Population.CampaignTown.None;
         MissionTarget = MissionEmployer = target ?? CharacterId.None;
@@ -824,6 +857,7 @@ public sealed class Blackboard
         _ended = (contract, MissionEmployer);
         Contract = null;
         PhaseContract = false;
+        EmployerTurned = false;
         ContractTown = Population.CampaignTown.None;
         MissionTarget = MissionEmployer = CharacterId.None;
         MissionAnyRange = false;
@@ -862,6 +896,7 @@ public sealed class Blackboard
     {
         Contract = package;
         PhaseContract = phase;
+        EmployerTurned = false;
         ContractEnd = end;
         MissionTarget = target ?? CharacterId.None;
         MissionEmployer = employer is { IsNone: false } hirer ? hirer : MissionTarget;
@@ -1010,6 +1045,7 @@ public sealed class Blackboard
         if (!MissionEmployer.IsNone && MissionEmployer != MissionTarget) hasher.Add(MissionEmployer);   // differs only for a town mission
         if (MissionAnyRange) hasher.Add(0x416E7952);   // only when a code mod set it, so worlds without one hash as before
         if (PhaseContract) HashPhase(ref hasher);
+        if (EmployerTurned) hasher.Add(0x5475726E);
         if (Replacement is not null) hasher.Add(Rng.StableHash(Replacement.Id));
         if (Replacements is { } slots) HashReplacements(ref hasher, slots);
         hasher.Add(Intact);
@@ -1183,7 +1219,16 @@ public sealed class AiMind
     /// <summary>
     /// The goal being acted out (null before the first think).
     /// </summary>
-    public AiGoal? Goal { get; set; }
+    public AiGoal? Goal
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value)) return;
+            field = value;
+            PostChanged?.Invoke(ColdColumn.FollowMeDirty);
+        }
+    }
 
     /// <summary>
     /// The current goal's held score: the type it was scored for and the score its last think gave it after the desire filters' held-score asks
@@ -1407,7 +1452,16 @@ public sealed class AiMind
     /// The sitting clip of the chair it sits on (<see cref="HomeSpot.SitClip"/>), for <see cref="AnimationSystem"/>; null when not seated. Follows
     /// from the goal and seat, so not hashed.
     /// </summary>
-    public string? SitClip { get; set; }
+    public string? SitClip
+    {
+        get;
+        set
+        {
+            bool changed = (field is null) != (value is null);
+            field = value;
+            if (changed) PostChanged?.Invoke(ColdColumn.Sitting);
+        }
+    }
 
     /// <summary>
     /// That chair's held tool (<see cref="HomeSpot.SitTool"/>), which <c>Task_OperateMachine</c> attaches for every seated user
@@ -1487,7 +1541,16 @@ public sealed class AiMind
     /// <summary>
     /// The town building it empties the output of this tick (row 92; see <see cref="WorkOperate"/>; derived, not hashed).
     /// </summary>
-    public TownBuilding? CollectFrom { get; set; }
+    public TownBuilding? CollectFrom
+    {
+        get;
+        set
+        {
+            bool changed = (field is null) != (value is null);
+            field = value;
+            if (changed) PostChanged?.Invoke(ColdColumn.Operator);
+        }
+    }
     /// <summary>
     /// The workstation or training dummy of its home it pretend-operates (row 221 from 3 or 275); set by the think, applied by
     /// <see cref="Production.ProductionSystem"/> (derived, not hashed).
@@ -1507,7 +1570,16 @@ public sealed class AiMind
     /// The town building it fills (Task_FillMachine, row 93, at the building) with the inputs it carries this tick; set by the think, applied by
     /// <see cref="Production.ProductionSystem"/> (derived, not hashed).
     /// </summary>
-    public TownBuilding? FillTo { get; set; }
+    public TownBuilding? FillTo
+    {
+        get;
+        set
+        {
+            bool changed = (field is null) != (value is null);
+            field = value;
+            if (changed) PostChanged?.Invoke(ColdColumn.Operator);
+        }
+    }
 
     /// <summary>
     /// The plan's step 93 Filling machine into the ditch target (rows 113, 114, 242) is due: the think sets it, <see cref="Kidnap.TownDutySystem"/>

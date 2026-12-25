@@ -70,7 +70,6 @@ sealed class ServerGameplaySettings(GameHost host)
             RangedTuning.MinStuckLimit, RangedTuning.MaxStuckLimit);
         yield return Field(g, "AttackSlots", "Attackers per target", () => host.Config.AttackSlots, SetAttackSlots, 1, 5);
         yield return Switch(g, "KeepGroupSpeedInCombat", "Keep group speed in combat", WorldSwitch.KeepGroupSpeedInCombat);
-        yield return Field(g, "LateDefences", "Late dodges and blocks", () => host.Config.LateDefences, SetLateDefences);
         yield return PopulationField(g, "KeepRoamers", "Squads keep their people", () => host.Config.KeepRoamers,
             v => host.Config.KeepRoamers = v, (s, v) => s.KeepRoamers = v);
         yield return PopulationField(g, "OffscreenFights", "Fights far away", () => host.Config.OffscreenFights,
@@ -184,15 +183,6 @@ sealed class ServerGameplaySettings(GameHost host)
     {
         host.Config.AttackSlots = value;
         host.LocalWorld?.SystemOf<CombatSystem>()?.UseAttackSlots(host.Config.AttackSlotsOption);
-    }
-
-    /// <summary>
-    /// Sets the late defence rule on the running combat system and for future worlds.
-    /// </summary>
-    void SetLateDefences(bool value)
-    {
-        host.Config.LateDefences = value;
-        if (host.LocalWorld?.SystemOf<CombatSystem>() is { } combat) combat.LateDefences = value;
     }
 
     /// <summary>

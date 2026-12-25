@@ -236,9 +236,11 @@ internal sealed class MeitouCharacterEditor
         y += nameCardH + 8f * s;
 
         // Reserve bottom space for Tools + Confirm.
+        bool showShapesToggle = panel.CurrentHasHideableShapes;
         float confirmH = 38f * s;
         float toolsH = 28f * s;
-        float bottomReserved = confirmH + 8f * s + toolsH + 10f * s + pad;
+        float gap = 6f * s;
+        float bottomReserved = confirmH + 8f * s + toolsH + (showShapesToggle && !isAnimal ? toolsH + gap : 0f) + 10f * s + pad;
         float bottomY = winR.Y + winR.Height - bottomReserved;
 
         if (!isAnimal && draft is not null && panel.EditorData is { } data)
@@ -256,27 +258,66 @@ internal sealed class MeitouCharacterEditor
             if (!RacePickerOpen) DrawRaceInfoCards(canvas, player, panel, session, draft.Race, infoR, s);
         }
 
-        // Bottom Tools row (Clothes, Import, Export) + Confirm.
+        // Bottom Tools row (Clothes, optional Shapes beside it, Import, Export) + Confirm.
         float toolsY = winR.Y + winR.Height - pad - confirmH - 8f * s - toolsH;
-        float gap = 6f * s;
+        string clothesCaption = CharacterEditorPanel.EditorCaption("ClothesButton");
+        string shapesCaption = CharacterEditorPanel.ShapesCaption();
+        string importCaption = CharacterEditorPanel.EditorCaption("ImportButton");
+        string exportCaption = CharacterEditorPanel.EditorCaption("ExportButton");
         if (isAnimal)
         {
-            var clothesR = new UiRect(x, toolsY, innerW, toolsH);
-            if (canvas.ForgedButton(KitMotion.Id(0x7E10u), clothesR, CharacterEditorPanel.EditorCaption("ClothesButton"), selected: session.Clothes, fontSize: 12f))
-                session.Clothes = !session.Clothes;
+            if (showShapesToggle)
+            {
+                float bw = (innerW - gap) * 0.5f;
+                if (canvas.ForgedButton(KitMotion.Id(0x7E10u), new UiRect(x, toolsY, bw, toolsH), clothesCaption,
+                    selected: session.Clothes, fontSize: 12f))
+                    session.Clothes = !session.Clothes;
+                if (canvas.ForgedButton(KitMotion.Id(0x7E14u), new UiRect(x + bw + gap, toolsY, bw, toolsH), shapesCaption,
+                    selected: session.ShowModShapes, fontSize: 12f))
+                    session.ShowModShapes = !session.ShowModShapes;
+            }
+            else
+            {
+                var clothesR = new UiRect(x, toolsY, innerW, toolsH);
+                if (canvas.ForgedButton(KitMotion.Id(0x7E10u), clothesR, clothesCaption, selected: session.Clothes, fontSize: 12f))
+                    session.Clothes = !session.Clothes;
+            }
         }
-        else
+        else if (showShapesToggle)
         {
-            float bw = (innerW - gap * 2f) / 3f;
-            if (canvas.ForgedButton(KitMotion.Id(0x7E10u), new UiRect(x, toolsY, bw, toolsH), CharacterEditorPanel.EditorCaption("ClothesButton"), selected: session.Clothes, fontSize: 12f))
+            float bw = (innerW - gap) * 0.5f;
+            float togglesY = toolsY - toolsH - gap;
+            if (canvas.ForgedButton(KitMotion.Id(0x7E10u), new UiRect(x, togglesY, bw, toolsH), clothesCaption,
+                selected: session.Clothes, fontSize: 12f))
                 session.Clothes = !session.Clothes;
-            if (canvas.ForgedButton(KitMotion.Id(0x7E11u), new UiRect(x + bw + gap, toolsY, bw, toolsH), CharacterEditorPanel.EditorCaption("ImportButton"), fontSize: 12f)
+            if (canvas.ForgedButton(KitMotion.Id(0x7E14u), new UiRect(x + bw + gap, togglesY, bw, toolsH), shapesCaption,
+                selected: session.ShowModShapes, fontSize: 12f))
+                session.ShowModShapes = !session.ShowModShapes;
+            if (canvas.ForgedButton(KitMotion.Id(0x7E11u), new UiRect(x, toolsY, bw, toolsH), importCaption, fontSize: 12f)
                 && panel.EditorData is { } ed)
             {
                 panel.Files.ShowExportFolder(ed.InstallRoot);
                 player.FaithfulScreens.Open("file");
             }
-            if (canvas.ForgedButton(KitMotion.Id(0x7E12u), new UiRect(x + (bw + gap) * 2f, toolsY, bw, toolsH), CharacterEditorPanel.EditorCaption("ExportButton"), fontSize: 12f)
+            if (canvas.ForgedButton(KitMotion.Id(0x7E12u), new UiRect(x + bw + gap, toolsY, bw, toolsH), exportCaption, fontSize: 12f)
+                && draft is not null && panel.EditorData is { } ed2)
+            {
+                panel.Files.ExportLook(draft, ed2.InstallRoot);
+            }
+        }
+        else
+        {
+            float bw = (innerW - gap * 2f) / 3f;
+            if (canvas.ForgedButton(KitMotion.Id(0x7E10u), new UiRect(x, toolsY, bw, toolsH), clothesCaption,
+                selected: session.Clothes, fontSize: 12f))
+                session.Clothes = !session.Clothes;
+            if (canvas.ForgedButton(KitMotion.Id(0x7E11u), new UiRect(x + bw + gap, toolsY, bw, toolsH), importCaption, fontSize: 12f)
+                && panel.EditorData is { } ed)
+            {
+                panel.Files.ShowExportFolder(ed.InstallRoot);
+                player.FaithfulScreens.Open("file");
+            }
+            if (canvas.ForgedButton(KitMotion.Id(0x7E12u), new UiRect(x + (bw + gap) * 2f, toolsY, bw, toolsH), exportCaption, fontSize: 12f)
                 && draft is not null && panel.EditorData is { } ed2)
             {
                 panel.Files.ExportLook(draft, ed2.InstallRoot);
@@ -733,7 +774,7 @@ internal sealed class MeitouCharacterEditor
 
     /// <summary>
     /// Draws a Face / Hair / Beard / ModChoice picker row with <c>&lt;</c> <c>&gt;</c> steppers and a <c>GRID</c> button that opens the
-    /// interactive Grid Picker dialog.
+    /// interactive Grid Picker dialog; a disabled row (a single head) is greyed and its buttons do nothing.
     /// </summary>
     void DrawPickerRow(KitCanvas canvas, PlayerInterface player, CharacterDraft draft, EditorControl ctrl, int index, UiRect rowR, float s)
     {
@@ -753,28 +794,29 @@ internal sealed class MeitouCharacterEditor
         var leftBtnR = new UiRect(ctrlX, btnY, arrowSz, arrowSz);
         var nameR = new UiRect(leftBtnR.X + arrowSz + 4f * s, btnY,
             MathF.Max(40f, rightBtnR.X - (leftBtnR.X + arrowSz + 4f * s) - 4f * s), arrowSz);
+        bool off = !ctrl.Enabled;
 
-        if (canvas.ForgedButton(KitMotion.Id(0x7E60u, index * 4), leftBtnR, "<", fontSize: 12f, uppercase: false))
+        if (canvas.ForgedButton(KitMotion.Id(0x7E60u, index * 4), leftBtnR, "<", disabled: off, fontSize: 12f, uppercase: false))
             draft.Step(ctrl, -1);
 
         string shownName = ctrl.Kind is EditorControlKind.ModChoice or EditorControlKind.ModPick ? draft.ChoiceName(ctrl)
             : draft.ShownOptionName(ctrl.Kind);
         var pick = draft.ShownPick(ctrl);
-        bool greyed = pick?.Unavailable is not null;
+        bool greyed = off || pick?.Unavailable is not null;
         string? tooltip = pick is null ? null : CharacterEditorPanel.PickTooltip(pick);
         bool gridActive = _gridPickerKind == GridPickerKind.Control && _gridPickerControl == ctrl;
-        var (nHov, _, nClick, _, _) = canvas.Input.Interact(KitMotion.Id(0x7E60u, index * 4 + 1), nameR, tooltip, focusable: false);
+        var (nHov, _, nClick, _, _) = off ? default : canvas.Input.Interact(KitMotion.Id(0x7E60u, index * 4 + 1), nameR, tooltip, focusable: false);
         canvas.Renderer.Rect(nameR, nHov || gridActive ? UiTokens.Rgba(36, 30, 24, 0.94f) : UiTokens.Rgba(15, 13, 11, 0.92f),
             3f * s, gridActive ? canvas.Tokens.BrassLight : nHov ? canvas.Tokens.PaperLight with { W = 0.45f } : canvas.Tokens.MetalEdge, 1f);
         string fittedVal = canvas.Renderer.FitText(shownName, nameR.Width - 10f * s, 12.5f * s);
         var valueInk = greyed ? canvas.DisabledInk : gridActive || nHov ? canvas.Tokens.PaperLight : canvas.Tokens.Main;
         canvas.DrawCenteredText(fittedVal, nameR, 12.5f * s, valueInk);
 
-        if (canvas.ForgedButton(KitMotion.Id(0x7E60u, index * 4 + 2), rightBtnR, ">", fontSize: 12f, uppercase: false))
+        if (canvas.ForgedButton(KitMotion.Id(0x7E60u, index * 4 + 2), rightBtnR, ">", disabled: off, fontSize: 12f, uppercase: false))
             draft.Step(ctrl, 1);
 
         bool gridClick = canvas.ForgedButton(KitMotion.Id(0x7E60u, index * 4 + 3), gridBtnR, TitleMenu.UpperTr("All"),
-            selected: gridActive, fontSize: 11.5f);
+            selected: gridActive, disabled: off, fontSize: 11.5f);
         if (gridClick || nClick)
             ToggleGridPicker(GridPickerKind.Control, ctrl, player);
     }

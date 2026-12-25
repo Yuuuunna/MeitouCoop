@@ -877,9 +877,18 @@ public sealed partial class PopulationSystem : IStateHashed
         int owner = town is not null && _data.IsPlayerFaction(world, town.Owner) ? town.Owner : _data.PlayerFactionOf(world);
         if (town is not null && TownTwins.SiteOf(_data, town) is >= 0 and var site) return _levels.CountOf(world, site, owner);
 
-        return TownLevels.Count(_data.Db, world.Buildings.All
-            .Where(b => b.Owner == owner && Construction.TownLookup.MemberKey(world.Buildings, b) == number)
-            .Select(static b => b.Record));
+        return _levels.Count(RecordsIn(world, number, owner));
+    }
+
+    /// <summary>
+    /// The records of <paramref name="owner"/>'s buildings in outpost <paramref name="number"/>.
+    /// </summary>
+    static IEnumerable<string> RecordsIn(World world, int number, int owner)
+    {
+        foreach (var site in world.Buildings.OwnedBy(owner))
+        {
+            if (Construction.TownLookup.MemberKey(world.Buildings, site) == number) yield return site.Record;
+        }
     }
 
     /// <summary>
@@ -2057,7 +2066,7 @@ public sealed partial class PopulationSystem : IStateHashed
     /// <summary>
     /// Whether a living player character is within <paramref name="range"/> of <paramref name="at"/>.
     /// </summary>
-    static bool PlayerNear(World world, Vector3 at, float range)
+    internal static bool PlayerNear(World world, Vector3 at, float range)
     {
         var prev = world.Characters.Previous;
         for (int i = 0; i < prev.Length; i++)
@@ -2539,11 +2548,18 @@ public sealed partial class PopulationSystem : IStateHashed
             {
                 h.Add(Rng.StableHash(k.TemplateId));
                 h.Add(k.Stored.Members.Count);
+                k.Stay?.Hash(ref h);
                 foreach (var m in k.Stored.Members)
                 {
                     h.Add(m.Position.X);
                     h.Add(m.Position.Z);
                 }
+
+                if (k.Stored.Dead.Count == 0) continue;
+
+                // Only for squads with dead, so worlds without them hash as before (as a stored platoon's).
+                h.Add(0x44656164);
+                h.Add(k.Stored.Dead.Count);
             }
         }
     }

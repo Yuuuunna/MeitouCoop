@@ -679,7 +679,8 @@ eat task, animation or player command (a right click on food does nothing, [ui-s
   not carried, not in a bed or cage, within 100, worked by no squad mate (`FUN_1402690e0`), reachable (both tests) and holding such food (`FUN_1407465d0`: function 15 the looker eats, plus 3);
   row 3 on that body is `Task_Loot_AI` ([NPC looting](carry-loot.md#33-npc-looting)). Meitou: 259 is a [captive goal](../simulation.md#captives) on the chooser's rung (`CaptiveGoals`:
   desire `FeedSystem.EatDesire`, finder `FeedSystem.GroundFood` then `FoodBody` over the sense entries in slot order; act-out row 3's pick-up, or the NPC loot of the body,
-  `CaptiveJobKind.LootFood`, a goal's loot taking the NPC loot's path for a player-side looter too).
+  `CaptiveJobKind.LootFood`, a goal's loot taking the NPC loot's path for a player-side looter too). Both passes skip food with no room for even one unit
+  in the main grid or backpack, so it cannot block a limb that needs no space (`FeedSystem.CanFetchFood`, #3074).
   Meitou (Gameplay setting "Animals eat severed limbs", `World.AnimalsEatLimbs`; off in the Faithful look): with no food found by pass 1, a player-side animal with an empty mouth
   and Feed Animals on is also given the nearest loose limb (function 17) by the same tests (`FeedSystem.EatsLimbs`); one with a `mouth` point holds it as above, any other eats it
   where it lies on arrival, whole for 30 (`FeedSystem.EatOffGround`). The original's 259 takes no limb, so only the two mouth races (goal 277) ever take one.
@@ -699,6 +700,7 @@ eat task, animation or player command (a right click on food does nothing, [ui-s
   (`TownDutySystem.FoodStore`; engine reading of the resident set, not tied to having stood in it; #762); the occupied branch as above (`TownExit.HasGates`: the gate set's rule,
   [condition 49](dialogue.md)). Without room for the item the take picks ([state 82](ai-tasks.md#statetype-ids)) its plan ditches first (114, 93); a take that moves nothing at the
   store fails and replans, with no ignore (`Task_grabOneFood` `FUN_140340850` sets the failed flag, whose handler `FUN_14050d080` clears the target, **Verified**). Food in the worn bag counts as carried, so one meal takes one item ([244](ai-tasks.md#perma-jobs)).
+  With Fixes "Eat from a food store with a full bag" (`World.FullBagStoreEatFix`, on by default) a store that holds a meal counts as room for a hungry character, and a take that still moves nothing bites from the store (`FeedSystem.EatFromStore`); off keeps the room test ([optional-fixes](../optional-fixes.md#full-bags-cannot-eat-from-a-food-store)).
 - Meitou: `FeedSystem` (checks every 30 ticks, engine choice), squad options `SquadAi.Feed` / `Share` (CAMERA
   bools `feed`, `share`, **Verified** reader `FUN_1403ebf50`; default on). `FeedSystem.CanEat` gates eating and food fetching on `!race.IsRobot`, or
   `race.HungerRate > 0` under Fixes "Hive Queens can eat" (`World.HungryRobotsEatFix`, on by default,

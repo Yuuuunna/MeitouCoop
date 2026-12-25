@@ -433,24 +433,11 @@ sealed class ProductionWindows(PlayerInterface player)
         return b.UseAccess switch
         {
             Data.Gameplay.AccessTier.Public => true,
-            Data.Gameplay.AccessTier.Coalition => viewer == b.Owner || IsTreatyAlly(snap, viewer, b.Owner) || IsCoalitionMate(snap, viewer, b.Owner),
-            Data.Gameplay.AccessTier.Ally => viewer == b.Owner || IsTreatyAlly(snap, viewer, b.Owner),
+            Data.Gameplay.AccessTier.Coalition => DiplomacySection.IsTacticalAlly(snap, viewer, b.Owner),
+            Data.Gameplay.AccessTier.Ally => viewer == b.Owner || DiplomacySection.TreatyOf(snap, viewer, b.Owner) == Data.Gameplay.FactionTreaty.Allied,
             _ => viewer == b.Owner,
         };
     }
-
-    /// <summary>
-    /// Whether <paramref name="a"/> and <paramref name="b"/> hold a permanent alliance treaty in <paramref name="snap"/>.
-    /// </summary>
-    static bool IsTreatyAlly(WorldSnapshot snap, int a, int b) =>
-        snap.Treaties.Any(t => ((t.First == a && t.Second == b) || (t.First == b && t.Second == a))
-            && t.Treaty == Data.Gameplay.FactionTreaty.Allied);
-
-    /// <summary>
-    /// Whether <paramref name="a"/> and <paramref name="b"/> share an active coalition in <paramref name="snap"/>.
-    /// </summary>
-    static bool IsCoalitionMate(WorldSnapshot snap, int a, int b) =>
-        a != b && snap.Coalitions.Any(c => c.Members.Contains(a) && c.Members.Contains(b));
 
     /// <summary>
     /// The machine of a focused site: a natural site's (a rock's, once mined, is no registry building), a town building's or a complete building's;
@@ -1391,6 +1378,12 @@ sealed class ProductionWindows(PlayerInterface player)
                 status = m.Status switch { 2 => "Working", 1 => "Output full", _ => "Idle" };
                 bad = m.Status == 1;
             }
+        }
+        else if (m is { Function: MachineData.MineFunction or MachineData.RefineryFunction, Efficiency: { } idle })
+        {
+            // A ProductionBuilding that makes nothing (Verified, the factory FUN_14057cc70 makes one of function 1 and 4 whatever it makes) reads
+            // the same chain; without an output operate (FUN_140298700) never sets its status to 0, so an empty input shows no Out of resource.
+            (status, bad) = ProductionStatus(m.Status, idle);
         }
     }
 

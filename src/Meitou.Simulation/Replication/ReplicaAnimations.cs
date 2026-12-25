@@ -110,7 +110,13 @@ public sealed class ReplicaAnimations
     /// <see cref="CharacterSnapshot.AnimationIntent"/> and no server-published layers, returning a snapshot with
     /// <see cref="CharacterSnapshot.Animations"/> populated (or <paramref name="current"/> unchanged when no character needs it).
     /// </summary>
-    public WorldSnapshot Take(WorldSnapshot current, WorldSnapshot previous)
+    public WorldSnapshot Take(WorldSnapshot current, WorldSnapshot previous) => Take(current, previous, static _ => null);
+
+    /// <summary>
+    /// <see cref="Take(WorldSnapshot, WorldSnapshot)"/> with the velocity a character is drawn moving at from <paramref name="drawn"/> (units per game
+    /// second), so its legs match the picture where that is not the server's own steps; null there: measured from the two frames.
+    /// </summary>
+    public WorldSnapshot Take(WorldSnapshot current, WorldSnapshot previous, Func<CharacterId, Vector3?> drawn)
     {
         if (current.Tick < _tick) Reset();
 
@@ -138,7 +144,9 @@ public sealed class ReplicaAnimations
             shadow.Seen = _stamp;
             before ??= previous.Characters.ToDictionary(static p => p.Id);
             var prevChar = before.GetValueOrDefault(c.Id);
-            StepShadow(shadow, c, prevChar, intent, current, ticks, tickSeconds, elapsed * tickSeconds);
+            // Limit blending work, not the time spanned by the two position samples.
+            var velocity = drawn(c.Id) ?? VelocityOf(shadow, c, prevChar, elapsed * tickSeconds);
+            StepShadow(shadow, c, prevChar, velocity, intent, current, ticks, tickSeconds);
 
             shown ??= [.. characters];
             var copy = shown[i].Copy();
@@ -151,27 +159,28 @@ public sealed class ReplicaAnimations
     }
 
     /// <summary>
-    /// Steps one character's shadow animation and refreshes its published layer list.
+    /// Steps one character's shadow animation, moving at <paramref name="velocity"/>, and refreshes its published layer list.
     /// </summary>
-    void StepShadow(Shadow shadow, CharacterSnapshot c, CharacterSnapshot? prevChar, AnimationIntent intent, WorldSnapshot current, int ticks,
-        float tickSeconds, float positionSeconds)
+    void StepShadow(Shadow shadow, CharacterSnapshot c, CharacterSnapshot? prevChar, Vector3 velocity, AnimationIntent intent,
+        WorldSnapshot current, int ticks, float tickSeconds)
     {
         var a = shadow.Animation;
         int steps = ticks > 0 ? ticks : a.Count == 0 ? 1 : 0;
         if (steps > 0)
         {
-            // Limit blending work, not the time spanned by the two position samples.
-            var velocity = VelocityOf(shadow, c, prevChar, positionSeconds);
             bool inCombat = intent.CombatStance(c.InCombat);
             float drawn = prevChar?.DrawYaw ?? float.NaN;
             if (!float.IsFinite(drawn)) drawn = c.Yaw;
+            bool seated = current.Rules.Christmas.Aboard(c.Id);
             for (int k = 0; k < steps; k++)
             {
                 long stepTick = current.Tick - steps + 1 + k;
-                float speed = intent.Has(AnimationIntentFlags.DirectStance)
-                    ? AnimationSystem.DirectStrafe(a, velocity, drawn)
-                    : SpeedFor(a, velocity, c.Yaw, inCombat, intent.Has(AnimationIntentFlags.Strafing));
-                speed = a.SmoothSpeed(speed, CharacterAnimation.WindowFor(tickSeconds));
+                float speed = seated
+                    ? a.SeatedSpeed()
+                    : intent.Has(AnimationIntentFlags.DirectStance)
+                        ? AnimationSystem.DirectStrafe(a, velocity, drawn)
+                        : SpeedFor(a, velocity, c.Yaw, inCombat, intent.Has(AnimationIntentFlags.Strafing));
+                if (!seated) speed = a.SmoothSpeed(speed, CharacterAnimation.WindowFor(tickSeconds));
                 _animations.StepRemote(a, shadow.Cold, c, intent, speed, tickSeconds, current.Rules.Seed, Rng.Key(c.Id), stepTick,
                     current.Rules.PrisonPoseFix, current.Rules.CagedAnimalFix);
             }

@@ -99,6 +99,12 @@ public sealed record WorldRules
     public bool LimitBuildingMoves { get; init; }
 
     /// <summary>
+    /// Exterior buildings may not be placed or moved within <see cref="Data.Gameplay.Construction.PlacementRules.RoadBlockMargin"/> beyond any road's
+    /// half-width (<see cref="ServerScaling.NoRoadBuilding"/>).
+    /// </summary>
+    public bool NoRoadBuilding { get; init; }
+
+    /// <summary>
     /// Equipment slot visibility toggles only hide gear for the owning faction's own view (<see cref="ServerScaling.LocalHiddenSlots"/>).
     /// </summary>
     public bool LocalHiddenSlots { get; init; }
@@ -127,6 +133,11 @@ public sealed record WorldRules
     /// How far proximity voice chat carries in world units (<see cref="ServerScaling.VoiceRadius"/>); 0 when voice chat is off.
     /// </summary>
     public float VoiceRadius { get; init; }
+
+    /// <summary>
+    /// Local text chat radius in world units, independent of voice settings.
+    /// </summary>
+    public float ChatLocalRadius { get; init; } = Data.World.KenshiCamera.LeashRadius;
 
     /// <summary>
     /// <see cref="Player.PlayerRoster.MutualWar"/>.
@@ -324,6 +335,11 @@ public sealed record WorldRules
     public bool Luckyren { get; init; }
 
     /// <summary>
+    /// Seasonal switches and rider, shared by all viewers.
+    /// </summary>
+    public ChristmasState Christmas { get; init; } = new();
+
+    /// <summary>
     /// <see cref="World.StorageLevelsApply"/>.
     /// </summary>
     public bool StorageLevelsApply { get; init; }
@@ -385,6 +401,7 @@ public sealed record WorldRules
         ForceCameraLeash = world.Settings.Server?.ForceCameraLeash == true,
         AdminPauseKey = world.Settings.Server?.AdminPauseKey != false,
         LimitBuildingMoves = world.Settings.Server?.LimitBuildingMoves == true,
+        NoRoadBuilding = world.Settings.Server?.NoRoadBuilding == true,
         LocalHiddenSlots = world.LocalHiddenSlots,
         PvpHiddenSlots = world.PvpHiddenSlots,
         DyeAllGear = world.ServerDyeAllGear ?? GearDyeMode.Off,
@@ -428,6 +445,8 @@ public sealed record WorldRules
         DropFromLoot = world.DropFromLoot,
         RotateItems = world.RotateItems,
         Luckyren = world.Luckyren,
+        ChatLocalRadius = world.Settings.ChatLocalRadius,
+        Christmas = world.Christmas,
         StorageLevelsApply = world.StorageLevelsApply,
         LearnInPlace = world.LearnInPlace,
         GroundItemLimit = world.GroundItems.Limit,

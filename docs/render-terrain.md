@@ -148,6 +148,12 @@ and displacement are both off and each distance while its effect is off; viewer 
 expressed at a 20 cm reference depth and settable for a run with the viewer's `--relief Name=value`: target slope 0.2, scale follow 0.5, max depth
 80 cm, cliff scale 1, overlay relief 1, self-shadow 0.6, tessellation detail 0.5, tilt 0.5, broad cut 2 m.
 
+**Cost at Medium** (**Observed**, 2026-12-23, RTX 4070, `bench-bases-2026-10-27` paused, 1920x1080, TAA at scale 1, `gfx` switched on and off in
+three alternating pairs a view, terrain GPU ms at camera zoom 120-150 / 500 / 1500): 1.7 / 1.8 / 1.6 in all, of which the parallax 0.43-0.50 / 0.30 /
+0.01, the tessellation 0.13-0.17 / 0.14 / 0.02, the ground trails 0.11-0.18 / 0.03 / 0; the three together 0.85 / 0.49 / 0.01. Close by, the relief
+quality 1 against 0 is 0.05. From afar the relief costs nothing and the terrain's time is the layers' shading.
+The parallax was on at Medium in this run; the tier has it off (`QualityTiers`), from High on.
+
 **Heights** (`NormalHeight.FromNormals`, at load, ≤512², an R8 array, one slice per pair slot; no readable normal map: flat, out
 of the relief). The normal map's slopes (`dh/du = x/z`, `dh/dv = -y/z` in the terrain tangent frame) are integrated by FFT
 (Frankot–Chellappa), below 2 cycles a tile dropped, scaled to the 1st–99th percentiles. A slope field splits into a gradient part
@@ -424,7 +430,8 @@ Cost and the marks' grid: the colour programs read the two images at every step 
   that (fading at its window's edge), read through a cubic B-spline (four bilinear reads) so no texel shows in the normals. Every mark is stamped into both, with the same shape and noise (sizes scale
   by the texel); the columns and rows a window gains are wiped (the fine image then falls back on the coarse where it recorded nothing); all of it after a jump. A frame with nothing to change records nothing.
 - **Marks** (`GroundTrails`, within that reach, not carried, in bed or caged): every character with a pose leaves marks from its **posed body as capsules**
-  (`CharacterRenderer.ContactCapsules`: one per skinned bone, round the vertices it moves most, from the mesh's bone boxes; boxes under 0.5 units, fingers and toes, are left out).
+  (`CharacterRenderer.ContactCapsules`: one per skinned bone, round the vertices it moves most, from the mesh's bone boxes; boxes under 0.5 units, fingers and toes, are left out;
+  taken in the pose jobs, where the bones are still in the processor's cache, for the next frame's marks).
   A capsule whose underside is within 0.5 units (5 cm) of the terrain under its ends and under 2.5 cm (sink over 0.5 of 1) is cut at that plane. Its speed over the ground, per second
   (frame rate does not matter), against the body's own: over 1.2 times (+3 units/s) it **swings**: nothing; over 0.4 times (+1 unit/s) it **slides**; else it is **planted**.
   A planted part **prints once**, and never again until it has swung, slid or left the ground (a character turning on the spot does not rewrite its prints; a lying body stamps once).
@@ -432,7 +439,7 @@ Cost and the marks' grid: the colour programs read the two images at every step 
   (crawling, down, dead, ragdoll) press a stadium per part (rims first, then cores, so overlapping parts leave one bowl) and **plough** (a swept stadium from last frame's contact,
   heaped front and sides, feathered rear) where a part slides. A character with no pose (not drawn) leaves no print (only a crawler's furrow). No stamp above 2.5 units over
   the terrain (floors, roofs) or under the water line. **Observed** only on offscreen frames; the thresholds are tuned by eye. CPU **Observed**: 0.11 ms per frame for 37 characters
-  (about 3 us each); the GPU draws a few quads.
+  (about 3 us each); the GPU draws a few quads. The contacts of 48 characters or more and the marks they make are worked out on the render jobs (`GroundTrails.ReadWalker`), then pressed in order.
 - **Shape**: body stadia draw as two passes after the other marks (all rims, then all cores), so parts of one body that overlap leave one bowl, not ridges. Edge, depth and rim
   are modulated by value noise fixed to the image's texels (4, 16 and 64 texel cells), so every stamp on the same ground gets the same irregularity: no flicker, no seams between sweeps.
 - **Ground** (`GroundSoftness`): a mark's strength is times the softness (0 to 1) of the biome layer under it (`GroundSurfaces.LayerAt`: the layer the footsteps' lookup picks, its GroundType and diffuse texture). The game has no such value (**Verified**, `meitou-tools biomes` over the load order: GroundType is Dirt for 40 of 75 BIOMES records, rock and Obedience's hardened ground among them, `absorbance 0` is 0.55 in all; gloss and normal-map relief measured on the 87 layer textures do not part slabs from sand), so a table by texture name, `assets/ground-softness.cfg` (embedded; values set by eye from the textures): `texture = softness`, with an optional second value after a comma, the texture's share of its relief depth (above, "Depth"), or `texture:Type = softness` for the layers of one GroundType (`Flat_Land_DIF` is tar mud in Flintcanyon Tarpits and hard ground, typed Dirt, in Robot Graveyard). Read after it, a later line replacing an earlier one: the same file in each loaded mod's folder in load order, then beside the executable. **Verified** (a line in a loaded workshop mod's folder, then one beside the executable, read back with a debug command). A texture in no table takes its GroundType's: sand, mud and snow 1, dirt 0.45, the rest 0. A mark under a low building floor is stamped but hidden.

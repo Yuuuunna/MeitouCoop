@@ -136,7 +136,7 @@ public static class ContainerAccess
     /// </summary>
     static void OpenMachineInput(World world, PlayerSeat seat, Items.OpenContainerOrder order, IOrderOwner owner)
     {
-        if (world.SystemOf<Production.ProductionSystem>()?.MachineSite(world, order.Fixture) is not { } site
+        if (world.SystemOf<Production.ProductionSystem>()?.OrderedMachineSite(world, order.Fixture) is not { } site
             || !AllowsMachineWindow(world, seat, site.Id)) return;
         if (world.Players.InnRentals.IsBlockedFor(site.Id, seat.Faction.Index))
         {

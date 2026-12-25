@@ -26,12 +26,18 @@ public sealed partial class CombatSystem
     static bool Guarding(CharacterCold c) => c.Fighter!.Guarding || Orders.Has(c, CharacterOrders.Block);
 
     /// <summary>
-    /// The weapon's <c>indoors mod</c> (CharStats <c>+0x28</c>) while the fighter is in a building's indoor volume (<see cref="SightMap.Inside"/>;
-    /// the original also asks a vfunc <c>0x1e0</c> and the building's <c>+0xc2</c>, <b>Unknown</b>), else 0 (<c>FUN_1408844c0</c>,
-    /// <c>FUN_1408862d0</c>; docs/game/combat.md "Indoors"). With fists it is the fists item's (the <c>FISTS</c> record's 8), and 8 when there is no
-    /// item at all (<c>FUN_140884370</c>).
+    /// The weapon's <c>indoors mod</c> (CharStats <c>+0x28</c>) while the fighter is indoors (<see cref="CloseQuarters"/>), else 0
+    /// (<c>FUN_1408844c0</c>, <c>FUN_1408862d0</c>; docs/game/combat.md "Indoors"). With fists it is the fists item's (the <c>FISTS</c> record's
+    /// 8), and 8 when there is no item at all (<c>FUN_140884370</c>).
     /// </summary>
-    static int IndoorsMod(World world, int i, Fighter f) => world.Sight.Inside(i) ? (f.Weapon ?? f.Fists)?.Stats.IndoorsMod ?? 8 : 0;
+    static int IndoorsMod(World world, int i, Fighter f) => CloseQuarters(world, i) ? (f.Weapon ?? f.Fists)?.Stats.IndoorsMod ?? 8 : 0;
+
+    /// <summary>
+    /// Whether the character in slot <paramref name="i"/> fights indoors: in the indoor volume of a building that is not cavernous
+    /// (<see cref="SightMap.InCloseQuarters"/>), or where a code mod closes the place in (<see cref="Weather.IShelterSource"/>). Any thread.
+    /// </summary>
+    internal static bool CloseQuarters(World world, int i) =>
+        world.Sight.InCloseQuarters(i) || world.Shelters.Encloses(world, world.Characters.Previous[i].Position);
 
     /// <summary>
     /// An attack bonus indoors (<c>FUN_1408844c0</c>): a positive bonus is dropped under a negative modifier, then the modifier is added.
@@ -137,6 +143,19 @@ public sealed partial class CombatSystem
     /// <see cref="AnimalMovesFix"/> is on.
     /// </summary>
     int MovesCategory(Fighter f, int own) => AnimalMovesFix && f.WeaponDrawn ? ElephantCategory : own;
+
+    /// <summary>
+    /// The longest gap (<see cref="CombatTuning.Gap"/>) a swing of the fighter starts at: <see cref="CombatSlot.Reach"/>, and before its first choice
+    /// the longest its weapon's techniques reach, so a path that brings it to a first swing does not count as ending short.
+    /// </summary>
+    internal float SwingReach(in CombatSlot st, CharacterCold? cold)
+    {
+        if (st.Reach > 0) return st.Reach;
+        if (cold?.Fighter is not { } f) return CombatTuning.CloseInGap;
+
+        float longest = TechniqueChooser.LongestReach(_techniques, MovesCategory(f, f.TechniqueCategory), f.WeaponLength);
+        return MathF.Max(CombatTuning.CloseInGap, longest);
+    }
 
     /// <summary>
     /// The seconds one swing of an animal's door bash takes (<c>Task_BashDoor</c>, <c>FUN_140887420</c>, <b>Verified</b>): the first attack
@@ -248,7 +267,7 @@ public sealed partial class CombatSystem
     /// <summary>
     /// Each character's fight as its body step left it, or as it stands when it takes no step this tick (<see cref="BeforeAct"/>): what
     /// <see cref="Act"/> reads of another character's fight, which that one's own Act may end meanwhile
-    /// (<see cref="EndFight(CharacterTable, int, ref CombatSlot)"/>). False for an empty slot. Derived each tick, not hashed.
+    /// (<see cref="EndFight(CharacterTable, int, ref CombatSlot, long)"/>). False for an empty slot. Derived each tick, not hashed.
     /// </summary>
     bool[] _inFight = [];
 
@@ -301,7 +320,7 @@ public sealed partial class CombatSystem
             Bodies.HealthObservers.After(world, i, Bodies.HealthChangeKind.Body);
         }
 
-        FollowArms(cold, ref s);
+        FollowArms(world, i, cold, ref s);
 
         // A player's character out of a fight keeps its weapon out while it walks or follows on an order, or bashes a door (the bash rows need it in
         // hand); idle or at work it sheathes (Idleness and the jobs need it away), but at a training dummy it holds what the dummy's start gave it
@@ -348,7 +367,7 @@ public sealed partial class CombatSystem
             s.TargetSlot = -1;
             s.Engaged = false;
             s.Picked = false;
-            if (cold.InCombat) EndFight(table, i, ref s);
+            if (cold.InCombat) EndFight(table, i, ref s, world.Tick);
             return;
         }
         if (CharacterFacts.GettingUp(cold, now))
@@ -377,11 +396,19 @@ public sealed partial class CombatSystem
 
     /// <summary>
     /// The weapon in hand follows the arms (docs/game/combat.md "Arms"): losing one puts the weapon away and the fight goes on with what the arms
-    /// still allow.
+    /// still allow. In a melee it follows the place too: indoors the hip weapon with the better <c>indoors mod</c> takes over, outdoors the back one
+    /// again (docs/game/combat.md "Indoors").
     /// </summary>
-    void FollowArms(CharacterCold cold, ref CombatSlot s)
+    void FollowArms(World world, int i, CharacterCold cold, ref CombatSlot s)
     {
-        if (cold.Fighter!.SetArms(cold.Medical!.ArmWorks(left: false), cold.Medical.ArmWorks(left: true)))
+        // Engine choice: a swing or a block ends with the weapon it began with. After a fight the weapon still out stays the one in hand until it is
+        // put away; a door bash or a training dummy takes the usual one.
+        bool kept = cold.InCombat
+            ? s.AttackTech >= 0 || s.ReactTech >= 0
+            : cold.DrawnWeapon != WeaponKinds.None && cold.Bashing is null
+                && cold.Running is not { Row: Data.Gameplay.Ai.TaskType.UseTrainingDummy };
+        bool indoors = kept ? cold.Fighter!.FightsIndoors : cold.InCombat && !s.Ranged && CloseQuarters(world, i);
+        if (cold.Fighter!.SetHands(cold.Medical!.ArmWorks(left: false), cold.Medical.ArmWorks(left: true), indoors))
         {
             // The weapon put away ends the block it was held in (FUN_1405cc230 sheathes it on an arm's change); a dodge needs no weapon.
             if (s.ReactTech >= 0 && !cold.Fighter.CanBlock && !_techniques[s.ReactTech].IsDodge) s.ReactTech = -1;
@@ -585,7 +612,7 @@ public sealed partial class CombatSystem
         s.TargetSlot = -1;
         s.Engaged = false;
         s.Picked = false;
-        EndFight(table, i, ref s);
+        EndFight(table, i, ref s, world.Tick);
         return true;
     }
 
@@ -634,7 +661,7 @@ public sealed partial class CombatSystem
                 fighting = false;
                 s.TargetSlot = -1;
                 s.Picked = false;
-                if (task || NothingLeft(world, i, in s)) EndFight(table, i, ref s);
+                if (task || NothingLeft(world, i, in s)) EndFight(table, i, ref s, world.Tick);
             }
         }
 
@@ -654,7 +681,7 @@ public sealed partial class CombatSystem
                 // (state 9).
                 fighting = false;
                 s.TargetSlot = -1;
-                if (NothingLeft(world, i, in s)) EndFight(table, i, ref s);
+                if (NothingLeft(world, i, in s)) EndFight(table, i, ref s, world.Tick);
             }
         }
 
@@ -669,7 +696,7 @@ public sealed partial class CombatSystem
                 next[i].TaskTime = 0;
                 fighting = true;
             }
-            else if (NothingLeft(world, i, in s)) EndFight(table, i, ref s);
+            else if (NothingLeft(world, i, in s)) EndFight(table, i, ref s, world.Tick);
         }
 
         return fighting;
@@ -986,7 +1013,9 @@ public sealed partial class CombatSystem
         s.ManualSwing = false;
         s.ManualSwingTarget = null;
         BeginSwing(world, i, ref s, cold, pick, now, dt, 1, 1);
-        RecordZone(world, i, in s, cold, _techniques[pick], 1);   // the attack start builds the zone list (FUN_1402b4570 -> FUN_1406087a0)
+        // The attack start turns to the target's place and builds the zone list with that heading (FUN_1402b4570 -> FUN_140666400).
+        if (!TurnsTo(prev[i].Position, prev[t].Position, out var forward)) forward = HeadingOf(prev[i].Yaw);
+        RecordZone(world, i, in s, cold, _techniques[pick], 1, forward);
     }
 
     /// <summary>
@@ -1047,8 +1076,9 @@ public sealed partial class CombatSystem
 
         if (target.YieldTo == i && now < target.YieldUntil) return true;
         bool threatened = atMe || ManualSwingThreatens(i, t);
-        if (MassCombatAnswer(in target, threatened, now)) effects.Emit(i, t, MassCombatEffect);
-        if (Open(world, t, tc, now)) return true;
+        bool open = Open(world, t, tc, now, out bool defending);
+        if (MassCombatAnswer(in target, threatened, now, defending)) effects.Emit(i, t, MassCombatEffect);
+        if (open) return true;
         if (s.YieldTo == t && now < s.YieldUntil)
         {
             WaitForInitiative(ref s, t, prev[t].Generation, now);
@@ -1097,11 +1127,12 @@ public sealed partial class CombatSystem
     /// someone other than the asker with its dead-time flag clear while actively defending (state 1) or attacking (state 0). A target without a
     /// target gives none.
     /// </summary>
-    static bool MassCombatAnswer(in CombatSlot target, bool atMe, int now)
+    static bool MassCombatAnswer(in CombatSlot target, bool atMe, int now, bool defending)
     {
         if (now < target.StunUntil) return true;
         if (target.TargetSlot < 0 || atMe || target.Down) return false;
-        return target.AttackTech >= 0 || target.ReactTech >= 0;
+
+        return target.AttackTech >= 0 || defending;
     }
 
     /// <summary>
@@ -1109,14 +1140,18 @@ public sealed partial class CombatSystem
     /// fighting, shooting a crossbow, the Block order (the ask has no Passive case), actively blocking or dodging (<c>+0x144</c> is clear during a
     /// defence, <c>FUN_140609290</c>), or free of its own swing while another blow is already coming at it (<c>+0x240</c> non-empty).
     /// </summary>
-    bool Open(World world, int t, CharacterCold tc, int now)
+    bool Open(World world, int t, CharacterCold tc, int now, out bool defending)
     {
         ref readonly var target = ref _read[t];
+
+        // The last blow frees its slot on impact. On the next tick EndReaction lowers the block, but _read still shows it to the next attacker.
+        defending = target.ReactTech >= 0 && !ReactionEnds(world, t, in target, now, out _);
+
         if (now < target.StunUntil || target.Down || target.TargetSlot < 0 || target.Ranged || tc.Fighter is not { CanAttack: true }
             || Orders.Has(tc, CharacterOrders.Block))
             return true;
 
-        return target.ReactTech >= 0 || target.AttackTech < 0 && Incoming(world, t, now, out _) > 0;
+        return defending || target.AttackTech < 0 && Incoming(world, t, now, out _) > 0;
     }
 
     /// <summary>
@@ -1236,21 +1271,32 @@ public sealed partial class CombatSystem
             || s.TargetGeneration != prev[t].Generation)
             return false;
         if (table.Cold(t) is not { Fighter: { } target, Stats: not null, Medical: not null } tc) return false;
-        var to = prev[t].Position - prev[i].Position;
-        bool start = now <= s.AttackStart + 1 && to.X * to.X + to.Z * to.Z > 25;   // the attack start's own turn, at the target's place
-        if (!start)
-        {
-            var aim = CombatTuning.Aim(prev[t].Position, prev[t].Velocity, tc.InCombat);
-            to = aim - prev[i].Position;
-            if (!(to.Length() > 8)) return false;
-            float defence = DefenceRating(world, t, tc, target);
-            float window = MathF.Max(0.6f * (20 - (defence - s.AttackSkill)) / 20, MathF.Max(0.1f, (4 - FightersAt(world, t)) / 3f));
-            if (!(SwingProgress(in s, now) < window)) return false;
-        }
-        dir = new Vector2(to.X, to.Z);
-        float len = dir.Length();
+        // the attack start's own turn, at the target's place
+        if (now <= s.AttackStart + 1 && TurnsTo(prev[i].Position, prev[t].Position, out dir)) return true;
+
+        var aim = CombatTuning.Aim(prev[t].Position, prev[t].Velocity, tc.InCombat);
+        if (!((aim - prev[i].Position).Length() > 8)) return false;
+        float defence = DefenceRating(world, t, tc, target);
+        float window = MathF.Max(0.6f * (20 - (defence - s.AttackSkill)) / 20, MathF.Max(0.1f, (4 - FightersAt(world, t)) / 3f));
+        return SwingProgress(in s, now) < window && TurnsTo(prev[i].Position, aim, out dir);
+    }
+
+    /// <summary>
+    /// The turn an attack start or a defence makes at once towards a character's place (<b>Verified</b>, <c>FUN_140666400</c>):
+    /// <paramref name="dir"/> is the horizontal heading from <paramref name="from"/> to <paramref name="place"/> when that is over 5 away in 3D;
+    /// false leaves the heading as it is.
+    /// </summary>
+    static bool TurnsTo(Vector3 from, Vector3 place, out Vector2 dir)
+    {
+        dir = default;
+        var to = place - from;
+        if (!(to.LengthSquared() > 25)) return false;
+
+        var flat = new Vector2(to.X, to.Z);
+        float len = flat.Length();
         if (len < 1e-4f) return false;
-        dir /= len;
+
+        dir = flat / len;
         return true;
     }
 
@@ -1269,13 +1315,18 @@ public sealed partial class CombatSystem
         if (s.ReactTech < 0 || (uint)a >= (uint)prev.Length || a == i || !prev[a].Alive) return false;
         if (!DefenceFaces(s.ReactTech)) return false;
 
-        var to = prev[a].Position - prev[i].Position;
-        if (!(to.LengthSquared() > 25)) return false;
-        dir = new Vector2(to.X, to.Z);
-        float len = dir.Length();
-        if (len < 1e-4f) return false;
-        dir /= len;
-        return true;
+        return TurnsTo(prev[i].Position, prev[a].Position, out dir);
+    }
+
+    /// <summary>
+    /// The heading of a fighter in a swing, a defence or a stumble: only <see cref="SwingAim"/> and <see cref="DefenceAim"/> turn it, at once, and a
+    /// stumble (<c>FUN_14060cf60</c>, state 8) nothing; otherwise it keeps the heading it has, so a target can get round it. The original moves a
+    /// swing, a dodge and a stumble by the clip, in a branch that never writes the heading (<c>FUN_14065ffa0</c> with +0x37c set, <b>Verified</b>);
+    /// a plain block's steering faces the attacker <see cref="DefenceAim"/> does.
+    /// </summary>
+    void FaceTechnique(World world, int i, ref CharacterHot n)
+    {
+        if (SwingAim(world, i, out var dir) || DefenceAim(world, i, out dir)) n.Yaw = StrictMathF.Atan2(dir.X, dir.Y);
     }
 
     /// <summary>
@@ -1345,7 +1396,7 @@ public sealed partial class CombatSystem
         int generation = prev[t].Generation, holders = 0, ahead = 0;
         var at = prev[t].Position;
         var aim = AimOf(prev, t);
-        bool open = Open(world, t, tc, now);
+        bool open = Open(world, t, tc, now, out _);
         foreach (var (_, x, z, other) in _index.AttackersOf(t))
         {
             if (other == i || !range.Holds((x, z))) continue;
@@ -1606,18 +1657,23 @@ public sealed partial class CombatSystem
             Nearest = 99,
         };
         float radius = BodyRoom(cold) * CircleRoomFactor;
-        world.Grid.Query(scan.At.X, scan.At.Z, radius, ref scan, static (int c, ref FriendScan q) =>
+
+        // Nobody beyond the radius on the ground plane changes the answer the caller compares with at most that radius (HasBodyRoom).
+        world.Grid.QueryWithin(scan.At.X, scan.At.Z, radius, ref scan, static (int c, ref FriendScan q) =>
         {
             if (c == q.Me || c == q.Target) return;
             var table = q.World.Characters;
             ref readonly var p = ref table.Previous[c];
             if (!p.Alive || MathF.Abs(p.Position.Y - q.At.Y) >= FlockHeight) return;
+
+            float d = Vector3.Distance(p.Position, q.At);
+            if (d >= q.Nearest) return;
             if (table.Cold(c) is not { } oc || CombatSteering.OutOfFlock(p, oc)) return;
             ref readonly var o = ref q.Self._read[c];
             if (o.TargetSlot == q.Me && o.TargetGeneration == table.Previous[q.Me].Generation) return;
             if (CharacterFacts.RegardsEnemy(q.World, q.Self.Memory, q.Self.Relations, q.Me, q.Cold, c, oc, disguise: true)) return;
-            float d = Vector3.Distance(p.Position, q.At);
-            if (d < q.Nearest) q.Nearest = d;
+
+            q.Nearest = d;
         });
         return scan.Nearest;
     }
@@ -1882,17 +1938,10 @@ public sealed partial class CombatSystem
         var reaction = _techniques[pick];
         int ticks = Ticks(reaction, PlayRate(world, i, cold, reaction, attack: false), dt, cold);
 
-        // The clip starts at once. With LateDefences (Meitou balance choice, docs/simulation.md "Combat") it is never too little along for the roll
-        // it passed to count: a late one joins its clip partway.
-        int start = now;
-        if (LateDefences)
-        {
-            float least = reaction.IsBlock ? HitOutcomes.BlockProgress : HitOutcomes.DodgeFrom;
-            start = Math.Min(start, swing.Lands - (int)MathF.Ceiling(least * ticks) - 1);
-        }
+        // A successful roll can still be too late to reach the block or dodge window before impact.
         s.ManualReaction = false;
         s.ReactTech = pick;
-        s.ReactStart = start;
+        s.ReactStart = now;
         s.ReactTicks = ticks;
     }
 

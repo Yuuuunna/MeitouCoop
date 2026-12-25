@@ -49,8 +49,8 @@ public sealed class WorkerPool : IDisposable
     }
 
     /// <summary>
-    /// One helper thread's parking: each has its own signal, so a job wakes the helpers it has numbers for and each wakes on its own, not one
-    /// after another through a shared lock.
+    /// One helper thread's parking: each has its own signal, so a job wakes only the helpers it has numbers for (<see cref="WakeFor"/>), with no
+    /// shared lock to pass through.
     /// </summary>
     sealed class Helper
     {
@@ -71,20 +71,26 @@ public sealed class WorkerPool : IDisposable
 
     /// <summary>
     /// How long an idle helper spins for the next job before it parks: tick phases follow each other within microseconds, and waking a parked
-    /// thread costs far more.
+    /// thread costs far more; kept short so idle workers release cores and shared cache quickly.
     /// </summary>
-    static readonly long HelperSpinTicks = Stopwatch.Frequency / 20_000;
+    static readonly long HelperSpinTicks = Stopwatch.Frequency / 50_000;
 
     /// <summary>
-    /// How long an idle helper spins for the next job inside a burst (<see cref="BeginBurst"/>): the phases of a burst follow each other at once,
-    /// but one may leave a helper idle for longer than <see cref="HelperSpinTicks"/> while the others finish it.
+    /// How long an idle helper spins for the next job inside a burst (<see cref="BeginBurst"/>): long enough to span back-to-back microsecond
+    /// barriers without burning cores between longer serial gaps.
     /// </summary>
-    static readonly long BurstSpinTicks = Stopwatch.Frequency / 1_000;
+    static readonly long BurstSpinTicks = Stopwatch.Frequency / 10_000;
 
     /// <summary>
     /// How long the caller spins for the helpers' last numbers before it parks.
     /// </summary>
-    static readonly long CallerSpinTicks = Stopwatch.Frequency / 10_000;
+    static readonly long CallerSpinTicks = Stopwatch.Frequency / 20_000;
+
+    /// <summary>
+    /// The parked helpers a helper wakes when it takes up a job, the caller waking one: a wake costs the waker several microseconds, so the
+    /// helpers wake each other and the caller, whose time is the tick's, starts on the numbers at once.
+    /// </summary>
+    const int HelperWakes = 2;
 
     /// <summary>
     /// The pause instructions between two looks while spinning. A spin only ever pauses: the runtime's own spin waits end in
@@ -130,8 +136,9 @@ public sealed class WorkerPool : IDisposable
 
         for (int i = 0; i < _threads.Length; i++)
         {
+            int workerIndex = i;
             var helper = _helpers[i] = new Helper();
-            _threads[i] = new Thread(() => Work(helper)) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = $"Meitou.Sim {i}" };
+            _threads[i] = new Thread(() => Work(helper, workerIndex)) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = $"Meitou.Sim {i}" };
             _threads[i].Start();
         }
     }
@@ -182,19 +189,30 @@ public sealed class WorkerPool : IDisposable
     public void EndBurst() => _burst = false;
 
     /// <summary>
-    /// Makes <paramref name="job"/> the one in flight and wakes the parked helpers it has numbers for (the caller takes one itself; a helper
-    /// not parked finds the job by itself). The exchange is a full fence before a helper's <see cref="Helper.Parked"/> is read, and a helper
-    /// marks itself parked before it looks at the job once more: so either the helper sees the job or the caller sees it parked.
+    /// Makes <paramref name="job"/> the one in flight and wakes a parked helper, which wakes the next ones (<see cref="HelperWakes"/>; a helper not
+    /// parked finds the job by itself). The exchange is a full fence before a helper's <see cref="Helper.Parked"/> is read, and a helper marks
+    /// itself parked before it looks at the job once more: so either the helper sees the job or the caller sees it parked. A helper missed all the
+    /// same costs only its share: the caller takes every number no one else does.
     /// </summary>
     void Publish(Job job)
     {
         Interlocked.Exchange(ref _job, job);
-        int wanted = Math.Min(job.Count - 1, _helpers.Length);
+        WakeFor(job, 1);
+    }
 
-        for (int i = 0; i < wanted; i++)
+    /// <summary>
+    /// Wakes up to <paramref name="most"/> parked helpers, no more than <paramref name="job"/> has numbers for besides the calling thread's own.
+    /// </summary>
+    void WakeFor(Job job, int most)
+    {
+        int wanted = Math.Min(most, job.Count - Volatile.Read(ref job.Next) - 1);
+        for (int i = 0; i < _helpers.Length && wanted > 0; i++)
         {
             var helper = _helpers[i];
-            if (Volatile.Read(ref helper.Parked) != 0 && Interlocked.Exchange(ref helper.Parked, 0) != 0) helper.Wake.Set();
+            if (Volatile.Read(ref helper.Parked) == 0 || Interlocked.Exchange(ref helper.Parked, 0) == 0) continue;
+
+            helper.Wake.Set();
+            wanted--;
         }
     }
 
@@ -253,14 +271,16 @@ public sealed class WorkerPool : IDisposable
     }
 
     /// <summary>
-    /// A helper's loop: runs each new job it finds until the pool stops.
+    /// A helper's loop: pins to its worker core (when configured) and runs each new job it finds until the pool stops.
     /// </summary>
-    void Work(Helper helper)
+    void Work(Helper helper, int workerIndex)
     {
+        Platform.LinuxAffinity.PinCurrentToWorker(workerIndex);
         var last = IdleJob;
         while (NextJob(helper, last) is { } job)
         {
             last = job;
+            WakeFor(job, HelperWakes);
             Run(job);
         }
     }

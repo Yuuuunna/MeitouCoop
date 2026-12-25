@@ -11,7 +11,7 @@ namespace Meitou.Simulation.Replication.Hub;
 /// its faction's and seat's overlays. Runs on worker threads, one client on one thread at a time; it reads only the send's immutable segments, the
 /// client's baselines and the seat's atomically read view.
 /// </summary>
-sealed class FanOut(HubSettings settings, HubStats stats) : IDisposable
+sealed class FanOut(HubSettings settings, HubStats stats, ThreadScheduler threads) : IDisposable
 {
     #region Run
 
@@ -23,7 +23,7 @@ sealed class FanOut(HubSettings settings, HubStats stats) : IDisposable
     /// <summary>
     /// Cached parallel options for <see cref="Run"/>.
     /// </summary>
-    readonly ParallelOptions _parallelOptions = new() { MaxDegreeOfParallelism = Math.Max(1, settings.FanOutThreads) };
+    readonly ParallelOptions _parallelOptions = threads.Options(settings.FanOutThreads);
 
     /// <summary>
     /// Buffers one worker reuses across clients and the time it spent.
